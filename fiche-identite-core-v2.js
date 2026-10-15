@@ -3766,8 +3766,14 @@ function refreshBudget(structureId, annee) {
   const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
   // ════ 1. SYNTHÈSE : taux Total AE (y.c. REJB) / CP + araignées ════
-  setText('budget-pill-total-ae-label', `Consommation AE (y.c. REJB) — Total${suffixeT6}`);
-  setText('budget-pill-total-cp-label', `Consommation CP — Total${suffixeT6}`);
+  // Périmètre du taux de synthèse : BOP local + BOP central. Pour les DI, le
+  // Total Grist exclut les buralistes (consolidés au DG) -> libellé ajusté.
+  const perimSynthese = isDI
+    ? 'BOP local + BOP central (UO technique), hors buralistes'
+    : 'BOP local + BOP central (UO technique, buralistes)';
+  setText('budget-box-synthese-sub', `Taux de consommation : ${perimSynthese}`);
+  setText('budget-pill-total-ae-label', `Consommation AE (y.c. REJB) — BOP local + BOP central`);
+  setText('budget-pill-total-cp-label', `Consommation CP — BOP local + BOP central`);
   const tot = getBudgetPillValues(dataN, 'total');
   renderBudgetPill('total', 'ae', tot.taux_ae, tot.conso_ae, tot.dot_ae, moyPerimetre?.taux_ae_total, moyNational?.taux_ae_total, libPerimetre);
   renderBudgetPill('total', 'cp', tot.taux_cp, tot.conso_cp, tot.dot_cp, moyPerimetre?.taux_cp_total, moyNational?.taux_cp_total, libPerimetre);
@@ -3778,8 +3784,8 @@ function refreshBudget(structureId, annee) {
   // ════ 2. BOP LOCAL : Véhicules + Fonctionnement ════
   // Le DG n'a pas de ventilation Local/Central -> comparaison sur son Total.
   const loc = getBudgetLocalLines(dataN, structureId);
-  setText('budget-pill-local-ae-label', 'Consommation AE (y.c. REJB) — BOP local');
-  setText('budget-pill-local-cp-label', 'Consommation CP — BOP local');
+  setText('budget-pill-local-ae-label', 'Consommation AE (y.c. REJB) — BOP local, hors UO technique et buralistes');
+  setText('budget-pill-local-cp-label', 'Consommation CP — BOP local, hors UO technique et buralistes');
   const moyKeyAE = isSiege ? 'taux_ae_total' : 'taux_ae_total_local';
   const moyKeyCP = isSiege ? 'taux_cp_total' : 'taux_cp_total_local';
   renderBudgetPill('local', 'ae', loc.total.taux_ae, loc.total.conso_ae_net, loc.total.dot_ae, moyPerimetre?.[moyKeyAE], moyNational?.[moyKeyAE], libPerimetre);
@@ -7597,10 +7603,11 @@ function buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget) {
   const cen = getBudgetCentralLines(budgetD, sid);
   const kLocAE = siege ? 'taux_ae_total' : 'taux_ae_total_local';
   const kLocCP = siege ? 'taux_cp_total' : 'taux_cp_total_local';
-  rows.push(['Synthese - Taux AE y.c. REJB (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_ae_total), pct(moyPer?.taux_ae_total), pct(moyNat?.taux_ae_total)]);
-  rows.push(['Synthese - Taux CP (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_cp_total), pct(moyPer?.taux_cp_total), pct(moyNat?.taux_cp_total)]);
-  rows.push(['BOP local - Taux AE y.c. REJB', pct(loc.total.taux_ae), pct(moyPer?.[kLocAE]), pct(moyNat?.[kLocAE])]);
-  rows.push(['BOP local - Taux CP', pct(loc.total.taux_cp), pct(moyPer?.[kLocCP]), pct(moyNat?.[kLocCP])]);
+  const perimSynth = isDI ? 'BOP local + BOP central (UO technique), hors buralistes' : 'BOP local + BOP central (UO technique, buralistes)';
+  rows.push(['Synthese - Taux AE y.c. REJB (' + perimSynth + ')', pct(budgetD.taux_ae_total), pct(moyPer?.taux_ae_total), pct(moyNat?.taux_ae_total)]);
+  rows.push(['Synthese - Taux CP (' + perimSynth + ')', pct(budgetD.taux_cp_total), pct(moyPer?.taux_cp_total), pct(moyNat?.taux_cp_total)]);
+  rows.push(['BOP local (hors BOP central / UO technique et buralistes) - Taux AE y.c. REJB', pct(loc.total.taux_ae), pct(moyPer?.[kLocAE]), pct(moyNat?.[kLocAE])]);
+  rows.push(['BOP local (hors BOP central / UO technique et buralistes) - Taux CP', pct(loc.total.taux_cp), pct(moyPer?.[kLocCP]), pct(moyNat?.[kLocCP])]);
 
   const head = ['Categorie','Dotation AE','Conso AE','REJB AE','Taux AE y.c. REJB','Reste AE','Dotation CP','Conso CP','Taux CP','Reste CP'];
   const line = (label, v) => [label, n(v.dot_ae), n(v.conso_ae), n(v.rejb_ae), pct(v.taux_ae), n(v.reste_ae), n(v.dot_cp), n(v.conso_cp), pct(v.taux_cp), n(v.reste_cp)];
