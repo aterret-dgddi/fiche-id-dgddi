@@ -1114,6 +1114,18 @@ function getBudgetMensuelHistorique(structureId) {
     });
   });
 
+  // Séries synthétiques Véhicules + Fonctionnement (BOP local hors Immobilier
+  // et hors buralistes) : 'local_vf' (part locale) et 'vf' (DG, sans ventilation).
+  const sumSeries = (a, b) => a.map((v, i) => (v == null && b[i] == null) ? null : (v || 0) + (b[i] || 0));
+  [['local_vf', 'vehicules_local', 'fonctionnement_local'], ['vf', 'vehicules', 'fonctionnement']].forEach(([dst, k1, k2]) => {
+    result[dst] = { AE: {}, CP: {} };
+    ['AE', 'CP'].forEach(poste => {
+      Object.keys(result[k1][poste]).forEach(annee => {
+        result[dst][poste][annee] = sumSeries(result[k1][poste][annee], result[k2][poste][annee] || Array(12).fill(null));
+      });
+    });
+  });
+
   return result;
 }
 
@@ -3583,17 +3595,138 @@ function getBudgetPillValues(dataN, bop) {
   };
 }
 
+// ═══════════════════════════════════════════════════════════════
+// BUDGET — DÉCOUPAGE EN 3 ENCADRÉS : SYNTHÈSE / BOP LOCAL / BOP CENTRAL
+// ═══════════════════════════════════════════════════════════════
+// BOP local   = Véhicules + Fonctionnement (part locale), hors Immobilier et
+//               hors buralistes — seules natures dotées localement.
+// BOP central = Immobilier (part centrale, seule dotée) + T6 Buralistes
+//               (regroupés ici car pilotés au niveau central).
+// Le DG (Siège) n'a pas de ventilation Local/Central : on y lit les totaux
+// par nature.
+
+function _isStructureSiege(sid) {
+  const s = FICHE_STATE.data.structures;
+  if (!s) return false;
+  const i = s.id.indexOf(sid);
+  return i !== -1 && s.Type[i] === 'Siège';
+}
+
+/** Valeurs d'une ligne (nature × niveau). Le reste AE est dérivé du taux AE
+ * hors REJB (dot × (1 − taux)) : il reste ainsi toujours cohérent avec le taux
+ * affiché, quelle que soit la convention de signe du REJB. */
+function getBudgetLineValues(data, key, level) {
+  const sfx = level === 'total' ? '' : `_${level}`;
+  const g = k => { const v = data[k]; return (v == null || isNaN(v)) ? null : Number(v); };
+  const v = {
+    dot_ae:   g(`dot_ae_${key}${sfx}`),
+    conso_ae: g(`conso_ae_${key}${sfx}`),
+    rejb_ae:  g(`rejb_ae_${key}${sfx}`),
+    taux_ae:  g(`taux_ae_${key}${sfx}`),
+    dot_cp:   g(`dot_cp_${key}${sfx}`),
+    conso_cp: g(`conso_cp_${key}${sfx}`),
+    taux_cp:  g(`taux_cp_${key}${sfx}`),
+  };
+  v.conso_ae_net = (v.dot_ae > 0 && v.taux_ae != null) ? v.dot_ae * v.taux_ae : null;
+  v.reste_ae = v.conso_ae_net != null ? v.dot_ae - v.conso_ae_net : null;
+  return v;
+}
+
+/** Somme de lignes : taux pondérés (Σ conso nette / Σ dotation). */
+function sumBudgetLines(lines) {
+  const s = k => lines.reduce((a, l) => a + (Number(l[k]) || 0), 0);
+  const dot_ae = s('dot_ae'), dot_cp = s('dot_cp'), conso_cp = s('conso_cp');
+  const net = s('conso_ae_net');
+  return {
+    dot_ae, conso_ae: s('conso_ae'), rejb_ae: s('rejb_ae'),
+    conso_ae_net: dot_ae > 0 ? net : null,
+    taux_ae: dot_ae > 0 ? net / dot_ae : null,
+    reste_ae: dot_ae > 0 ? dot_ae - net : null,
+    dot_cp, conso_cp,
+    taux_cp: dot_cp > 0 ? conso_cp / dot_cp : null,
+  };
+}
+
+/** BOP local : Véhicules, Fonctionnement et leur total (hors Immo, hors T6). */
+function getBudgetLocalLines(data, sid) {
+  const level = _isStructureSiege(sid) ? 'total' : 'local';
+  const vehicules = getBudgetLineValues(data, 'vehicules', level);
+  const fonctionnement = getBudgetLineValues(data, 'fonctionnement', level);
+  return { vehicules, fonctionnement, total: sumBudgetLines([vehicules, fonctionnement]) };
+}
+
+/** BOP central : Immobilier (part centrale) et T6 Buralistes. */
+function getBudgetCentralLines(data, sid) {
+  const level = _isStructureSiege(sid) ? 'total' : 'central';
+  return {
+    immo: getBudgetLineValues(data, 'immo', level),
+    t6:   getBudgetLineValues(data, 't6', 'total'),
+  };
+}
+
+/** Remplit une pilule de taux (prefix 'total' | 'local', type 'ae' | 'cp'). */
+function renderBudgetPill(prefix, type, taux, conso, dot, moyPer, moyNat, libPerimetre) {
+  const set = (suffix, html) => {
+    const el = document.getElementById(`budget-pill-${prefix}-${type}-${suffix}`);
+    if (el) el.innerHTML = html;
+  };
+  set('taux', taux == null ? '—' : (taux * 100).toFixed(1) + ' %');
+  set('montants', conso == null || !dot ? '—' : formatCurrency(conso, 0) + ' / ' + formatCurrency(dot, 0));
+  const diff = (moy, label) => {
+    if (taux == null || moy == null || moy === 0) return `${label} : —`;
+    const d = (taux - moy) * 100;
+    return `${label} : ${d >= 0 ? '+' : ''}${d.toFixed(1)} pts <span style="color:var(--gris3);">(${(moy * 100).toFixed(1)} %)</span>`;
+  };
+  set('groupe', libPerimetre && libPerimetre !== 'National' ? diff(moyPer, `Moy. ${libPerimetre}`) : '');
+  set('national', diff(moyNat, 'Moy. nationale'));
+}
+
+function _resetBudgetDisplay(annee) {
+  const elTitleEmpty = document.getElementById('budget-section-title');
+  if (elTitleEmpty) elTitleEmpty.textContent = 'Budget & Consommation';
+  ['total', 'local'].forEach(prefix => ['ae', 'cp'].forEach(type =>
+    ['taux', 'montants', 'groupe', 'national'].forEach(s => {
+      const el = document.getElementById(`budget-pill-${prefix}-${type}-${s}`);
+      if (el) el.innerHTML = '—';
+    })
+  ));
+  ['chart-budget-radar-ae', 'chart-budget-radar-cp'].forEach(id => {
+    const c = Chart.getChart(id); if (c) c.destroy();
+  });
+  ['budget-radar-ae-kpis', 'budget-radar-cp-kpis'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  });
+  Object.keys(BUDGET_MENSUEL_BLOCKS).forEach(block => {
+    ['ae', 'cp'].forEach(poste => {
+      const canvas = document.getElementById(`bm-${block}-chart-${poste}`);
+      const c = canvas ? Chart.getChart(canvas) : null;
+      if (c) c.destroy();
+      const wrap = document.getElementById(`bm-${block}-wrapper-${poste}`);
+      const empty = document.getElementById(`bm-${block}-empty-${poste}`);
+      if (wrap) wrap.style.display = 'none';
+      if (empty) empty.style.display = 'block';
+      const tc = document.getElementById(`bm-${block}-table-${poste}`);
+      if (tc) tc.innerHTML = '';
+    });
+    const toggle = document.getElementById(`bm-${block}-table-toggle`);
+    if (toggle) toggle.style.display = 'none';
+  });
+  const msg = `<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--orange);font-style:italic;">⚠️ Aucune donnée budgétaire disponible pour ${annee}</td></tr>`;
+  ['budget-local-tbody', 'budget-central-tbody'].forEach(id => {
+    const tb = document.getElementById(id);
+    if (tb) tb.innerHTML = msg;
+  });
+}
+
 function refreshBudget(structureId, annee) {
 
   annee = 2026;
   FICHE_STATE.budgetAnnee = annee;
 
   // T6 Buralistes : non discrétionnaire pour les DI depuis 2026 (UOT créée au
-  // niveau DG) -> exclu du Total (Grist s'en charge partout : Budget.Dot_AE_Total,
-  // Consolidation.Total_Notif_AE, Budget_Mensuel.Conso_AE_total), toujours
-  // restitué en détail (ligne à part) pour information. isDI reste utile ici
-  // uniquement pour le radar (exclusion de l'axe T6, cf. createBudgetRadar) et
-  // le libellé "pour information" du tableau par catégorie (createBudgetTable).
+  // niveau DG) -> exclu du Total côté Grist (Budget.Dot_AE_Total, etc.),
+  // restitué dans l'encadré BOP central et sur l'araignée de synthèse.
   const isDI = FICHE_STATE.structure && FICHE_STATE.structure.type === 'DI';
 
   const dataN = getBudgetData(structureId, annee);
@@ -3602,39 +3735,8 @@ function refreshBudget(structureId, annee) {
   const moyPerimetre = getWeightedBudgetMoyennes(perimetre, annee);
   const moyNational  = getWeightedBudgetMoyennes('National', annee);
 
-  // ── Vider si pas de données ───────────────────────────────
   if (!dataN) {
-    const elTitleEmpty = document.getElementById('budget-section-title');
-    if (elTitleEmpty) elTitleEmpty.textContent = 'Budget & Consommation';
-    ['budget-pill-taux-ae-local','budget-pill-montants-ae-local',
-     'budget-pill-taux-cp-local','budget-pill-montants-cp-local',
-     'budget-pill-ae-groupe','budget-pill-ae-national',
-     'budget-pill-cp-groupe','budget-pill-cp-national'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.innerHTML = '—';
-    });
-    ['chart-budget-radar-ae','chart-budget-radar-cp'].forEach(id => {
-      const c = Chart.getChart(id); if (c) c.destroy();
-    });
-    ['budget-radar-ae-kpis','budget-radar-cp-kpis'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.innerHTML = '';
-    });
-    ['ae', 'cp'].forEach(poste => {
-      const canvas = document.getElementById(`chart-budget-mensuel-${poste}`);
-      const c = canvas ? Chart.getChart(canvas) : null;
-      if (c) c.destroy();
-      const wrapMensuel = document.getElementById(`budget-mensuel-wrapper-${poste}`);
-      const emptyMensuel = document.getElementById(`budget-mensuel-empty-${poste}`);
-      if (wrapMensuel) wrapMensuel.style.display = 'none';
-      if (emptyMensuel) emptyMensuel.style.display = 'block';
-      const tableContainer = document.getElementById(`budget-mensuel-table-container-${poste}`);
-      if (tableContainer) tableContainer.innerHTML = '';
-    });
-    const tableToggle = document.getElementById('budget-mensuel-table-toggle');
-    if (tableToggle) tableToggle.style.display = 'none';
-    const tbody = document.getElementById('budget-types-tbody');
-    if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;color:var(--orange);font-style:italic;">⚠️ Aucune donnée budgétaire disponible pour ' + annee + '</td></tr>';
+    _resetBudgetDisplay(annee);
     initSectionMDE('budget-commentaire', structureId, annee, 'Budget');
     return;
   }
@@ -3642,85 +3744,43 @@ function refreshBudget(structureId, annee) {
   // ── Titre de section avec date de dernier chargement ───────
   const elTitle = document.getElementById('budget-section-title');
   if (elTitle) {
-    if (dataN.date_import && !isNaN(dataN.date_import)) {
-      elTitle.textContent = `Budget & Consommation au ${dataN.date_import.toLocaleDateString('fr-FR')}`;
-    } else {
-      elTitle.textContent = 'Budget & Consommation';
-    }
+    elTitle.textContent = (dataN.date_import && !isNaN(dataN.date_import))
+      ? `Budget & Consommation au ${dataN.date_import.toLocaleDateString('fr-FR')}`
+      : 'Budget & Consommation';
   }
 
-  // ── Libellés "hors buralistes" — uniquement exact pour les DI (seul cas où
-  // le Total exclut réellement T6 ; pour le DG le Total le consolide au
-  // contraire, donc pas de mention "hors buralistes" ici) ──────
+  const isSiege = _isStructureSiege(structureId);
   const suffixeT6 = isDI ? ', hors buralistes' : '';
-  const isSiege = FICHE_STATE.structure && FICHE_STATE.structure.type === 'Siège';
-  const elLabelAE = document.getElementById('budget-pill-label-ae');
-  const elLabelCP = document.getElementById('budget-pill-label-cp');
-  // Le DG n'a pas de Local/Central (le BOP ne s'y applique pas) : la pilule y
-  // affiche son taux Total, seule métrique qui ait un sens pour lui — sinon
-  // elle resterait vide, contrairement à toutes les autres structures.
-  const niveauLabel = isSiege ? 'Total' : 'Local';
-  if (elLabelAE) elLabelAE.textContent = `Consommation AE — ${niveauLabel} (hors REJB${suffixeT6})`;
-  if (elLabelCP) elLabelCP.textContent = `Consommation CP — ${niveauLabel}${suffixeT6}`;
-  const elMensuelTitle = document.getElementById('budget-mensuel-chart-title');
-  if (elMensuelTitle) elMensuelTitle.textContent = 'Progression mensuelle de la consommation (AE hors REJB)' + suffixeT6;
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
-  // ── Pills : Local (par défaut), Total pour le DG ────────
-  const fmtTaux = t => t == null ? '—' : (t * 100).toFixed(1) + ' %';
-  ['ae', 'cp'].forEach(type => {
-    const local = (() => { const v = getBudgetPillValues(dataN, isSiege ? 'total' : 'local'); return { taux: v[`taux_${type}`], conso: v[`conso_${type}`], dot: v[`dot_${type}`] }; })();
-    document.getElementById(`budget-pill-taux-${type}-local`).textContent = fmtTaux(local.taux);
-    document.getElementById(`budget-pill-montants-${type}-local`).textContent =
-      local.conso == null ? '—' : formatCurrency(local.conso, 0) + ' / ' + formatCurrency(local.dot, 0);
-  });
+  // ════ 1. SYNTHÈSE : taux Total AE (hors REJB) / CP + araignées ════
+  setText('budget-pill-total-ae-label', `Consommation AE (hors REJB) — Total${suffixeT6}`);
+  setText('budget-pill-total-cp-label', `Consommation CP — Total${suffixeT6}`);
+  const tot = getBudgetPillValues(dataN, 'total');
+  renderBudgetPill('total', 'ae', tot.taux_ae, tot.conso_ae, tot.dot_ae, moyPerimetre?.taux_ae_total, moyNational?.taux_ae_total, libPerimetre);
+  renderBudgetPill('total', 'cp', tot.taux_cp, tot.conso_cp, tot.dot_cp, moyPerimetre?.taux_cp_total, moyNational?.taux_cp_total, libPerimetre);
 
-  const fmtDiff = (val, moy, label) => {
-    if (val == null || !moy || moy === 0) return '—';
-    const diff = (val - moy) * 100;
-    const s = diff >= 0 ? '+' : '';
-    return `${label} : ${s}${diff.toFixed(1)} pts`;
-  };
-
-  // Comparaisons périmètre/national : sur le taux Local (métrique principale
-  // des pilules) désormais que Consolidation expose le détail BOP (Phase 4).
-  // Le DG n'a pas de Local -> comparaison sur son Total à la place.
-  const cmpAE = isSiege
-    ? { val: dataN.taux_ae_total, label: 'Total' }
-    : { val: dataN.taux_ae_total_local, label: 'Local' };
-  const cmpCP = isSiege
-    ? { val: dataN.taux_cp_total, label: 'Total' }
-    : { val: dataN.taux_cp_total_local, label: 'Local' };
-  if (moyPerimetre) {
-    const moyAE = isSiege ? moyPerimetre.taux_ae_total : moyPerimetre.taux_ae_total_local;
-    const moyCP = isSiege ? moyPerimetre.taux_cp_total : moyPerimetre.taux_cp_total_local;
-    document.getElementById('budget-pill-ae-groupe').innerHTML =
-      cmpAE.label + ' — ' + fmtDiff(cmpAE.val, moyAE, `Moy. ${libPerimetre}`);
-    document.getElementById('budget-pill-cp-groupe').innerHTML =
-      cmpCP.label + ' — ' + fmtDiff(cmpCP.val, moyCP, `Moy. ${libPerimetre}`);
-  }
-  if (moyNational) {
-    const moyAE = isSiege ? moyNational.taux_ae_total : moyNational.taux_ae_total_local;
-    const moyCP = isSiege ? moyNational.taux_cp_total : moyNational.taux_cp_total_local;
-    document.getElementById('budget-pill-ae-national').innerHTML =
-      cmpAE.label + ' — ' + fmtDiff(cmpAE.val, moyAE, 'National');
-    document.getElementById('budget-pill-cp-national').innerHTML =
-      cmpCP.label + ' — ' + fmtDiff(cmpCP.val, moyCP, 'National');
-  }
-
-  // ── Araignée budgétaire AE (Total, toutes natures) ─────────
   createBudgetRadarAE(dataN, moyNational);
-
-  // ── Araignée budgétaire CP (Total, toutes natures) ─────────
   createBudgetRadarCP(dataN, moyNational);
 
-  // ── Progression mensuelle de la consommation ──────────────
-  createBudgetMensuelChart(structureId);
+  // ════ 2. BOP LOCAL : Véhicules + Fonctionnement ════
+  // Le DG n'a pas de ventilation Local/Central -> comparaison sur son Total.
+  const loc = getBudgetLocalLines(dataN, structureId);
+  setText('budget-pill-local-ae-label', 'Consommation AE (hors REJB) — BOP local');
+  setText('budget-pill-local-cp-label', 'Consommation CP — BOP local');
+  const moyKeyAE = isSiege ? 'taux_ae_total' : 'taux_ae_total_local';
+  const moyKeyCP = isSiege ? 'taux_cp_total' : 'taux_cp_total_local';
+  renderBudgetPill('local', 'ae', loc.total.taux_ae, loc.total.conso_ae_net, loc.total.dot_ae, moyPerimetre?.[moyKeyAE], moyNational?.[moyKeyAE], libPerimetre);
+  renderBudgetPill('local', 'cp', loc.total.taux_cp, loc.total.conso_cp, loc.total.dot_cp, moyPerimetre?.[moyKeyCP], moyNational?.[moyKeyCP], libPerimetre);
 
-  // ── Détail Fonctionnement : consommation mensuelle CP (Loyer/Formation/Missions/Contentieux) ──
+  // ════ Progression mensuelle (local puis central) ════
+  Object.keys(BUDGET_MENSUEL_BLOCKS).forEach(block => createBudgetMensuelBlock(block, structureId));
+
+  // Détail Fonctionnement (Loyer/Formation/Missions/Contentieux) — encadré local
   createBudgetMensuelPosteCharts(structureId);
 
-  // ── Tableau par catégorie (inclut désormais le détail REJB AE) ────
-  createBudgetTable(dataN, moyPerimetre, libPerimetre, annee, isDI);
+  // ════ Tableaux d'exécution local / central ════
+  createBudgetBOPTables(dataN, structureId, isDI, annee);
 
   initSectionMDE('budget-commentaire', structureId, annee, 'Budget');
 }
@@ -3803,15 +3863,11 @@ function createBudgetRadar(canvasId, type, data, moyNat) {
   const existing = Chart.getChart(canvasId);
   if (existing) existing.destroy();
 
-  // Les dossiers T6 (indemnisation des buralistes) sont non discrétionnaires
-  // et sans marge de manœuvre pour les DI (UOT créée au niveau DG depuis 2026) :
-  // on retire cet axe de l'araignée pour les structures DI. Le détail chiffré
-  // reste affiché dans les KPIs/tableau ci-dessous (suivi de charge de travail).
-  const isDI = FICHE_STATE.structure && FICHE_STATE.structure.type === 'DI';
-  const catIdx    = BUDGET_CAT_KEYS.map((k, i) => i).filter(i => !(isDI && BUDGET_CAT_KEYS[i] === 't6'));
-  const catKeys   = catIdx.map(i => BUDGET_CAT_KEYS[i]);
-  const catLabels = catIdx.map(i => BUDGET_CAT_LABELS[i]);
-  const catColors = catIdx.map(i => BUDGET_CAT_COLORS[i]);
+  // Synthèse : les 4 natures (Véhicules, Fonctionnement, Immobilier,
+  // Buralistes) sont représentées pour toutes les structures.
+  const catKeys   = BUDGET_CAT_KEYS;
+  const catLabels = BUDGET_CAT_LABELS;
+  const catColors = BUDGET_CAT_COLORS;
 
   const tauxStruct = catKeys.map(key => {
     const v = data[`taux_${type}_${key}`];
@@ -3907,9 +3963,45 @@ function createBudgetRadarCP(data, moyNat) {
 }
 
 // ── Progression mensuelle de la consommation (Budget_Mensuel) ────────────────
+// Deux blocs indépendants : BOP local (Véhicules + Fonctionnement) et BOP
+// central (Immobilier + T6 Buralistes). Chaque bloc a son propre domaine,
+// son unité (€/%) et son mode de tableau (cumulé/mensuel).
 
-const BUDGET_MENSUEL_STATE = { domain: 'global', bop: 'total', unit: 'eur', tableMode: 'cumule' };
+const BUDGET_MENSUEL_BLOCKS = {
+  local: {
+    label: 'BOP local',
+    domains: [
+      { key: 'total',          label: 'Total BOP local (Véhicules + Fonctionnement)' },
+      { key: 'fonctionnement', label: 'Fonctionnement' },
+      { key: 'vehicules',      label: 'Parc automobile' },
+    ],
+  },
+  central: {
+    label: 'BOP central',
+    domains: [
+      { key: 'immo', label: 'Immobilier' },
+      { key: 't6',   label: 'T6 Buralistes' },
+    ],
+  },
+};
+
+const BUDGET_MENSUEL_STATE = {
+  local:   { domain: 'total', unit: 'eur', tableMode: 'cumule' },
+  central: { domain: 'immo',  unit: 'eur', tableMode: 'cumule' },
+};
 const MOIS_LABELS_COURT = ['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Aoû','Sep','Oct','Nov','Déc'];
+
+/** Clé de domaine logique (bloc + domaine) -> clé lue par getBudgetMensuelHistorique.
+ * Le DG n'a pas de ventilation Local/Central : on y lit les séries par nature. */
+function resolveBudgetMensuelDomain(block, key, structureId) {
+  const siege = _isStructureSiege(structureId);
+  if (block === 'local') {
+    if (key === 'total') return siege ? 'vf' : 'local_vf';
+    return siege ? key : `${key}_local`;
+  }
+  if (key === 'immo') return siege ? 'immo' : 'immo_central';
+  return key; // t6 : jamais ventilé
+}
 
 /**
  * Dégradé de bleus : année la plus récente en bleu foncé (--rep), années plus
@@ -3925,49 +4017,24 @@ function budgetMensuelYearColor(idx, total) {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-function setBudgetMensuelUnit(unit) {
-  BUDGET_MENSUEL_STATE.unit = unit;
-  const btnEur = document.getElementById('budget-mensuel-btn-eur');
-  const btnPct = document.getElementById('budget-mensuel-btn-pct');
-  if (btnEur && btnPct) {
-    btnEur.style.background = unit === 'eur' ? 'var(--rep)' : 'transparent';
-    btnEur.style.color = unit === 'eur' ? '#fff' : 'var(--gris2)';
-    btnPct.style.background = unit === 'pct' ? 'var(--rep)' : 'transparent';
-    btnPct.style.color = unit === 'pct' ? '#fff' : 'var(--gris2)';
-  }
-  if (FICHE_STATE.structure) createBudgetMensuelChart(FICHE_STATE.structure.id);
-}
-
-function setBudgetMensuelDomain(domain) {
-  BUDGET_MENSUEL_STATE.domain = domain;
-  // T6 n'est jamais ventilé Local/Central : on force et on masque le sélecteur BOP.
-  const bopSelector = document.getElementById('budget-mensuel-bop-selector');
-  if (domain === 't6') {
-    BUDGET_MENSUEL_STATE.bop = 'total';
-    if (bopSelector) bopSelector.style.display = 'none';
-  } else if (bopSelector) {
-    bopSelector.style.display = '';
-  }
-  if (FICHE_STATE.structure) createBudgetMensuelChart(FICHE_STATE.structure.id);
-}
-
-function setBudgetMensuelBOP(bop) {
-  BUDGET_MENSUEL_STATE.bop = bop;
-  ['total', 'local', 'central'].forEach(m => {
-    const btn = document.getElementById(`budget-mensuel-bop-btn-${m}`);
-    if (btn) {
-      btn.style.background = bop === m ? 'var(--rep)' : 'transparent';
-      btn.style.color = bop === m ? '#fff' : 'var(--gris2)';
-    }
+function _setToggleButtons(pairs, active) {
+  pairs.forEach(([id, value]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.style.background = value === active ? 'var(--rep)' : 'transparent';
+    btn.style.color = value === active ? '#fff' : 'var(--gris2)';
   });
-  if (FICHE_STATE.structure) createBudgetMensuelChart(FICHE_STATE.structure.id);
 }
 
-/** Combine nature (domain) + BOP en la clé effective lue par CUMUL_COL/DOT_KEY_MAP. */
-function getEffectiveBudgetMensuelDomain() {
-  const { domain, bop } = BUDGET_MENSUEL_STATE;
-  if (domain === 't6' || bop === 'total') return domain;
-  return `${domain}_${bop}`;
+function setBudgetMensuelUnit(block, unit) {
+  BUDGET_MENSUEL_STATE[block].unit = unit;
+  _setToggleButtons([[`bm-${block}-btn-eur`, 'eur'], [`bm-${block}-btn-pct`, 'pct']], unit);
+  if (FICHE_STATE.structure) createBudgetMensuelBlock(block, FICHE_STATE.structure.id);
+}
+
+function setBudgetMensuelDomain(block, domain) {
+  BUDGET_MENSUEL_STATE[block].domain = domain;
+  if (FICHE_STATE.structure) createBudgetMensuelBlock(block, FICHE_STATE.structure.id);
 }
 
 /**
@@ -4004,6 +4071,8 @@ function computeBudgetMensuelChartSpec(structureId, domain, poste, unit) {
     immo_local: null,
     immo_central: `dot_${poste}_immo`,
     t6: `dot_${poste}_t6`,
+    vf: [`dot_${poste}_vehicules`, `dot_${poste}_fonctionnement`],
+    local_vf: [`dot_${poste}_vehicules`, `dot_${poste}_fonctionnement`],
   };
   const dotKey = domain in DOT_KEY_MAP ? DOT_KEY_MAP[domain] : `dot_${poste}_${domain}`;
 
@@ -4017,7 +4086,9 @@ function computeBudgetMensuelChartSpec(structureId, domain, poste, unit) {
   annees.forEach(annee => {
     if (!dotKey) { dotByAnnee[annee] = null; return; }
     const d = getBudgetData(structureId, Number(annee));
-    const dotReelle = d ? d[dotKey] : null;
+    const dotReelle = !d ? null
+      : Array.isArray(dotKey) ? dotKey.reduce((acc, k) => acc + (Number(d[k]) || 0), 0)
+      : d[dotKey];
     if (dotReelle) {
       dotByAnnee[annee] = { value: dotReelle, estime: false };
     } else {
@@ -4088,37 +4159,42 @@ function computeBudgetMensuelChartSpec(structureId, domain, poste, unit) {
 }
 
 /**
- * Rend les DEUX graphiques (AE et CP) côte à côte pour une structure.
- * Domaine et unité sont partagés (BUDGET_MENSUEL_STATE) ; chaque poste garde
- * ses propres éléments DOM (suffixe -ae / -cp).
+ * Rend les DEUX graphiques (AE et CP) côte à côte d'un bloc ('local' | 'central').
  */
-function createBudgetMensuelChart(structureId) {
+function createBudgetMensuelBlock(block, structureId) {
   const anySpec = { ae: null, cp: null };
   ['ae', 'cp'].forEach(poste => {
-    anySpec[poste] = renderBudgetMensuelSide(structureId, poste);
+    anySpec[poste] = renderBudgetMensuelSide(block, structureId, poste);
   });
-  const toggle = document.getElementById('budget-mensuel-table-toggle');
+  const toggle = document.getElementById(`bm-${block}-table-toggle`);
   if (toggle) {
     const hasAny = (anySpec.ae && anySpec.ae.hasData) || (anySpec.cp && anySpec.cp.hasData);
-    toggle.style.display = hasAny ? '' : 'none';
+    toggle.style.display = hasAny ? 'flex' : 'none';
   }
 }
 
-/** Rend le graphique + tableau d'un seul poste (AE ou CP), retourne le spec calculé. */
-function renderBudgetMensuelSide(structureId, poste) {
-  const canvas = document.getElementById(`chart-budget-mensuel-${poste}`);
-  const wrapper = document.getElementById(`budget-mensuel-wrapper-${poste}`);
-  const emptyMsg = document.getElementById(`budget-mensuel-empty-${poste}`);
+/** Compatibilité : rafraîchit les deux blocs. */
+function createBudgetMensuelChart(structureId) {
+  Object.keys(BUDGET_MENSUEL_BLOCKS).forEach(block => createBudgetMensuelBlock(block, structureId));
+}
+
+/** Rend le graphique + tableau d'un seul poste (AE ou CP) d'un bloc, retourne le spec calculé. */
+function renderBudgetMensuelSide(block, structureId, poste) {
+  const canvas = document.getElementById(`bm-${block}-chart-${poste}`);
+  const wrapper = document.getElementById(`bm-${block}-wrapper-${poste}`);
+  const emptyMsg = document.getElementById(`bm-${block}-empty-${poste}`);
   if (!canvas) return null;
 
   const existing = Chart.getChart(canvas);
   if (existing) existing.destroy();
 
-  const domain = getEffectiveBudgetMensuelDomain();
-  const unit = BUDGET_MENSUEL_STATE.unit;
+  const st = BUDGET_MENSUEL_STATE[block];
+  const domain = resolveBudgetMensuelDomain(block, st.domain, structureId);
+  const unit = st.unit;
 
   const spec = computeBudgetMensuelChartSpec(structureId, domain, poste, unit);
 
+  const footnote = document.getElementById(`bm-${block}-footnote-${poste}`);
   if (!spec.hasData) {
     if (wrapper) wrapper.style.display = 'none';
     if (emptyMsg) {
@@ -4127,15 +4203,12 @@ function renderBudgetMensuelSide(structureId, poste) {
         ? '⚠️ Aucune dotation (réelle ou estimée) disponible pour calculer un taux sur cette période'
         : '⚠️ Aucun historique mensuel disponible pour cette structure';
     }
-    const footnoteEmpty = document.getElementById(`budget-mensuel-footnote-${poste}`);
-    if (footnoteEmpty) footnoteEmpty.style.display = 'none';
-    renderBudgetMensuelTable(null, unit, poste);
+    if (footnote) footnote.style.display = 'none';
+    renderBudgetMensuelTable(block, null, unit, poste);
     return spec;
   }
   if (wrapper) wrapper.style.display = '';
   if (emptyMsg) emptyMsg.style.display = 'none';
-
-  const footnote = document.getElementById(`budget-mensuel-footnote-${poste}`);
   if (footnote) footnote.style.display = spec.auMoinsUneEstimee ? 'block' : 'none';
 
   const fmtVal = v => v == null ? '—' : (unit === 'pct' ? v.toFixed(1) + ' %' : formatCurrency(v, 0));
@@ -4149,11 +4222,7 @@ function renderBudgetMensuelSide(structureId, poste) {
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: true, position: 'bottom', labels: { font: { size: 11 }, boxWidth: 14 } },
-        tooltip: {
-          callbacks: {
-            label: ctx => `${ctx.dataset.label} : ${fmtVal(ctx.parsed.y)}`
-          }
-        }
+        tooltip: { callbacks: { label: ctx => `${ctx.dataset.label} : ${fmtVal(ctx.parsed.y)}` } }
       },
       scales: {
         y: {
@@ -4169,25 +4238,18 @@ function renderBudgetMensuelSide(structureId, poste) {
     }
   });
 
-  renderBudgetMensuelTable(spec, unit, poste);
+  renderBudgetMensuelTable(block, spec, unit, poste);
   return spec;
 }
 
-const _lastBudgetMensuelSpec = { ae: null, cp: null };
-let _lastBudgetMensuelUnit = 'eur';
+const _lastBudgetMensuelSpec = { local: { ae: null, cp: null }, central: { ae: null, cp: null } };
+const _lastBudgetMensuelUnit = { local: 'eur', central: 'eur' };
 
-function setBudgetMensuelTableMode(mode) {
-  BUDGET_MENSUEL_STATE.tableMode = mode;
-  const btnCumule = document.getElementById('budget-mensuel-table-btn-cumule');
-  const btnMensuel = document.getElementById('budget-mensuel-table-btn-mensuel');
-  if (btnCumule && btnMensuel) {
-    btnCumule.style.background = mode === 'cumule' ? 'var(--rep)' : 'transparent';
-    btnCumule.style.color = mode === 'cumule' ? '#fff' : 'var(--gris2)';
-    btnMensuel.style.background = mode === 'mensuel' ? 'var(--rep)' : 'transparent';
-    btnMensuel.style.color = mode === 'mensuel' ? '#fff' : 'var(--gris2)';
-  }
+function setBudgetMensuelTableMode(block, mode) {
+  BUDGET_MENSUEL_STATE[block].tableMode = mode;
+  _setToggleButtons([[`bm-${block}-table-btn-cumule`, 'cumule'], [`bm-${block}-table-btn-mensuel`, 'mensuel']], mode);
   ['ae', 'cp'].forEach(poste => {
-    renderBudgetMensuelTable(_lastBudgetMensuelSpec[poste], _lastBudgetMensuelUnit, poste);
+    renderBudgetMensuelTable(block, _lastBudgetMensuelSpec[block][poste], _lastBudgetMensuelUnit[block], poste);
   });
 }
 
@@ -4228,12 +4290,12 @@ function buildBudgetMensuelTableHTML(spec, unit, mode) {
   return html;
 }
 
-function renderBudgetMensuelTable(spec, unit, poste) {
-  const container = document.getElementById(`budget-mensuel-table-container-${poste}`);
+function renderBudgetMensuelTable(block, spec, unit, poste) {
+  const container = document.getElementById(`bm-${block}-table-${poste}`);
   if (!container) return;
-  _lastBudgetMensuelSpec[poste] = spec;
-  _lastBudgetMensuelUnit = unit;
-  container.innerHTML = buildBudgetMensuelTableHTML(spec, unit, BUDGET_MENSUEL_STATE.tableMode);
+  _lastBudgetMensuelSpec[block][poste] = spec;
+  _lastBudgetMensuelUnit[block] = unit;
+  container.innerHTML = buildBudgetMensuelTableHTML(spec, unit, BUDGET_MENSUEL_STATE[block].tableMode);
 }
 
 // ── Détail Fonctionnement — consommation mensuelle CP (Loyer/Formation/Missions/Contentieux) ──
@@ -4472,13 +4534,6 @@ function createBudgetMensuelPosteCharts(structureId) {
 
 // ── Export PDF : bascule temporaire vers 8 graphiques détaillés par nature ──
 
-const BUDGET_MENSUEL_EXPORT_DOMAINS = [
-  { key: 'global', label: 'Tous domaines' },
-  { key: 'fonctionnement', label: 'Fonctionnement' },
-  { key: 'vehicules', label: 'Parc automobile' },
-  { key: 'immo', label: 'Immobilier' },
-];
-
 /** Rend un graphique statique (sans contrôles) sur un canvas donné. Utilisé à l'export. */
 function renderBudgetMensuelChartOnCanvas(canvas, structureId, domain, poste, unit) {
   const spec = computeBudgetMensuelChartSpec(structureId, domain, poste, unit);
@@ -4508,190 +4563,167 @@ function renderBudgetMensuelChartOnCanvas(canvas, structureId, domain, poste, un
 }
 
 /**
- * Remplace temporairement le graphique interactif (avec ses sélecteurs) par
- * une grille statique de 8 graphiques (4 domaines × AE/CP) — appelé juste
- * avant la capture html2canvas d'une structure lors d'un export PDF. Toujours
- * en €, pour rester lisible sur un document figé. À restaurer avec
- * _restoreBudgetMensuelExportMode() après capture.
+ * Remplace temporairement, dans chaque bloc (BOP local / BOP central), le
+ * graphique interactif (avec ses sélecteurs) par une grille statique de
+ * graphiques AE/CP pour chaque domaine du bloc, suivie des tableaux cumulés —
+ * appelé juste avant la capture html2canvas d'une structure lors d'un export
+ * PDF. Toujours en €, pour rester lisible sur un document figé. À restaurer
+ * avec _restoreBudgetMensuelExportMode() après capture.
  */
 async function _prepareBudgetMensuelExportMode(structureId) {
-  const host = document.getElementById('budget-mensuel-controls-and-chart');
-  if (!host) return;
+  Object.entries(BUDGET_MENSUEL_BLOCKS).forEach(([block, cfg]) => {
+    const host = document.getElementById(`bm-${block}-host`);
+    if (!host) return;
 
-  host.dataset.prevDisplay = host.style.display || '';
-  host.style.display = 'none';
+    host.dataset.prevDisplay = host.style.display || '';
+    host.style.display = 'none';
 
-  let exportDiv = document.getElementById('budget-mensuel-export-block');
-  if (!exportDiv) {
-    exportDiv = document.createElement('div');
-    exportDiv.id = 'budget-mensuel-export-block';
-    host.parentNode.insertBefore(exportDiv, host.nextSibling);
-  }
-  exportDiv.innerHTML = '';
+    let exportDiv = document.getElementById(`bm-${block}-export-block`);
+    if (!exportDiv) {
+      exportDiv = document.createElement('div');
+      exportDiv.id = `bm-${block}-export-block`;
+      host.parentNode.insertBefore(exportDiv, host.nextSibling);
+    }
+    exportDiv.innerHTML = '';
 
-  BUDGET_MENSUEL_EXPORT_DOMAINS.forEach(d => {
-    const row = document.createElement('div');
-    row.style.marginBottom = '10px';
-    const title = document.createElement('div');
-    title.style.cssText = 'font-weight:600;font-size:12px;color:var(--gris2);margin-bottom:4px;';
-    title.textContent = d.label;
-    row.appendChild(title);
+    const head = document.createElement('div');
+    head.style.cssText = 'font-weight:600;font-size:13px;color:var(--gris2);margin-bottom:6px;';
+    head.textContent = `Progression mensuelle de la consommation — ${cfg.label}`;
+    exportDiv.appendChild(head);
 
-    const grid = document.createElement('div');
-    grid.style.cssText = 'display:flex;gap:10px;';
+    cfg.domains.forEach(d => {
+      const domain = resolveBudgetMensuelDomain(block, d.key, structureId);
+      const row = document.createElement('div');
+      row.style.marginBottom = '10px';
+      const title = document.createElement('div');
+      title.style.cssText = 'font-weight:600;font-size:12px;color:var(--gris2);margin-bottom:4px;';
+      title.textContent = d.label;
+      row.appendChild(title);
 
-    ['ae', 'cp'].forEach(poste => {
-      const cell = document.createElement('div');
-      cell.style.cssText = 'flex:1;min-width:0;';
-      const lbl = document.createElement('div');
-      lbl.style.cssText = 'font-size:10px;color:var(--gris3);text-align:center;margin-bottom:2px;';
-      lbl.textContent = poste.toUpperCase();
-      const canvas = document.createElement('canvas');
-      canvas.width = 400;
-      canvas.height = 220;
-      canvas.style.width = '100%';
-      canvas.style.height = 'auto';
-      cell.appendChild(lbl);
-      cell.appendChild(canvas);
-      grid.appendChild(cell);
-      renderBudgetMensuelChartOnCanvas(canvas, structureId, d.key, poste, 'eur');
+      const grid = document.createElement('div');
+      grid.style.cssText = 'display:flex;gap:10px;';
+      ['ae', 'cp'].forEach(poste => {
+        const cell = document.createElement('div');
+        cell.style.cssText = 'flex:1;min-width:0;';
+        const lbl = document.createElement('div');
+        lbl.style.cssText = 'font-size:10px;color:var(--gris3);text-align:center;margin-bottom:2px;';
+        lbl.textContent = poste.toUpperCase();
+        cell.appendChild(lbl);
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 220;
+        canvas.style.width = '100%';
+        canvas.style.height = 'auto';
+        cell.appendChild(canvas);
+        grid.appendChild(cell);
+        if (!renderBudgetMensuelChartOnCanvas(canvas, structureId, domain, poste, 'eur')) {
+          canvas.remove();
+          const empty = document.createElement('div');
+          empty.style.cssText = 'font-size:10px;color:var(--gris3);font-style:italic;text-align:center;padding:12px;';
+          empty.textContent = 'Aucun historique mensuel';
+          cell.appendChild(empty);
+        }
+      });
+      row.appendChild(grid);
+      exportDiv.appendChild(row);
+
+      // Tableau cumulé (€) pour chaque domaine — chaque bloc est un enfant
+      // direct pour rester une unité atomique au découpage PDF (flattenForPDF).
+      ['ae', 'cp'].forEach(poste => {
+        const spec = computeBudgetMensuelChartSpec(structureId, domain, poste, 'eur');
+        if (!spec.hasData) return;
+        const tableBlock = document.createElement('div');
+        tableBlock.style.marginBottom = '10px';
+        const tableTitle = document.createElement('div');
+        tableTitle.style.cssText = 'font-weight:600;font-size:11px;color:var(--gris3);margin-bottom:4px;';
+        tableTitle.textContent = `${d.label} — détail mensuel cumulé ${poste.toUpperCase()}`;
+        tableBlock.appendChild(tableTitle);
+        const tableWrap = document.createElement('div');
+        tableWrap.innerHTML = buildBudgetMensuelTableHTML(spec, 'eur', 'cumule');
+        tableBlock.appendChild(tableWrap);
+        exportDiv.appendChild(tableBlock);
+      });
     });
-
-    row.appendChild(grid);
-    exportDiv.appendChild(row);
-  });
-
-  // Tableaux détaillés (domaine global, cumulé, en €) — chacun est un enfant
-  // direct du bloc export pour être traité comme une unité atomique par le
-  // découpage PDF (jamais coupé en cours de ligne, cf. flattenForPDF).
-  ['ae', 'cp'].forEach(poste => {
-    const spec = computeBudgetMensuelChartSpec(structureId, 'global', poste, 'eur');
-    if (!spec.hasData) return;
-    const tableBlock = document.createElement('div');
-    tableBlock.style.marginBottom = '10px';
-    const tableTitle = document.createElement('div');
-    tableTitle.style.cssText = 'font-weight:600;font-size:12px;color:var(--gris2);margin-bottom:4px;';
-    tableTitle.textContent = `Détail mensuel cumulé — ${poste.toUpperCase()}`;
-    tableBlock.appendChild(tableTitle);
-    const tableWrap = document.createElement('div');
-    tableWrap.innerHTML = buildBudgetMensuelTableHTML(spec, 'eur', 'cumule');
-    tableBlock.appendChild(tableWrap);
-    exportDiv.appendChild(tableBlock);
   });
 
   // Laisser Chart.js peindre avant la capture html2canvas
   await new Promise(resolve => setTimeout(resolve, 60));
 }
 
-/** Restaure le graphique interactif après l'export PDF. */
+/** Restaure les graphiques interactifs après l'export PDF. */
 function _restoreBudgetMensuelExportMode() {
-  const host = document.getElementById('budget-mensuel-controls-and-chart');
-  const exportDiv = document.getElementById('budget-mensuel-export-block');
-  if (exportDiv) {
-    exportDiv.querySelectorAll('canvas').forEach(c => {
-      const ch = Chart.getChart(c);
-      if (ch) ch.destroy();
-    });
-    exportDiv.remove();
-  }
-  if (host) host.style.display = host.dataset.prevDisplay || '';
+  Object.keys(BUDGET_MENSUEL_BLOCKS).forEach(block => {
+    const host = document.getElementById(`bm-${block}-host`);
+    const exportDiv = document.getElementById(`bm-${block}-export-block`);
+    if (exportDiv) {
+      exportDiv.querySelectorAll('canvas').forEach(c => {
+        const ch = Chart.getChart(c);
+        if (ch) ch.destroy();
+      });
+      exportDiv.remove();
+    }
+    if (host) host.style.display = host.dataset.prevDisplay || '';
+  });
 }
 
 
-
-
-function createBudgetTable(data, moy, libPerimetre, annee, isDI) {
-  const tbody = document.getElementById('budget-types-tbody');
-  if (!tbody) return;
-  const isSiege = FICHE_STATE.structure && FICHE_STATE.structure.type === 'Siège';
-  document.getElementById('budget-table-title').textContent =
-    `Exécution budgétaire par catégorie — ${annee} (Taux AE hors REJB) — détail Local / Central / Total`;
-
-  // pct = null/undefined -> "—" (pas de couleur, ex. pas de dotation à ce
-  // niveau). pct calculé mais dot = 0 -> gris neutre, jamais rouge : un 0%
-  // qui ne reflète aucune dotation n'est pas une alerte de sous-consommation.
-  const fmtTaux = (v, dot) => {
-    if (v === null || v === undefined || isNaN(v)) return '—';
-    const pct = v * 100;
+/** Ligne HTML du tableau d'exécution BOP (9 colonnes). */
+function buildBudgetBOPRowHTML(label, v, opts = {}) {
+  const fmtM = x => x == null ? '—' : formatCurrency(x, 0);
+  const fmtTaux = (t, dot) => {
+    if (t == null || isNaN(t)) return '—';
+    const pct = t * 100;
     if (!dot || dot <= 0) return `<span style="color:var(--gris3);font-weight:600;">${pct.toFixed(1)} %</span>`;
     const color = pct >= 80 ? 'var(--rouge)' : pct >= 50 ? 'var(--orange)' : 'var(--vert)';
     return `<span style="color:${color};font-weight:600;">${pct.toFixed(1)} %</span>`;
   };
-  const fmtMoy = (v) => {
-    if (v === null || v === undefined || isNaN(v) || v === 0) return '—';
-    return `${(v * 100).toFixed(1)} %`;
-  };
-  const fmtMontant = v => v == null ? '—' : formatCurrency(v, 0);
-  // REJB (rejets de bordereaux) : montant soustrait de la Conso AE brute pour
-  // obtenir la Conso AE nette utilisée dans le calcul du Taux AE — affiché
-  // avec un signe "−" pour rappeler qu'il vient en déduction, jamais en gras
-  // (donnée corrective, pas un indicateur de suivi en soi).
-  // REJB (rejets de bordereaux) : stocké en négatif côté Grist (montant à
-  // soustraire pour obtenir la Conso AE nette utilisée dans le Taux AE) — on
-  // affiche donc la valeur telle quelle, sans ajouter un second signe "−".
-  const fmtRejb = v => (v == null || v === 0) ? '—' : `<span style="color:var(--gris3);">${formatCurrency(v, 0)}</span>`;
-
-  /** Construit les 3 sous-lignes Local/Central/Total d'une nature (ou du grand
-   * total), avec le libellé de nature affiché une seule fois via rowspan. */
-  const buildBOPRows = (natureLabel, vals, moyCpTotal, groupBorderTop) => {
-    const levels = [
-      { label: 'Local',   ...vals.local },
-      { label: 'Central', ...vals.central },
-      { label: 'Total',   ...vals.total, isLevelTotal: true },
-    ];
-    return levels.map((lvl, i) => `
-      <tr style="${lvl.isLevelTotal ? 'font-weight:600;background:var(--gris4);' : ''}${i === 0 && groupBorderTop ? 'border-top:3px double var(--bord);' : ''}">
-        ${i === 0 ? `<td rowspan="3" style="vertical-align:middle;">${natureLabel}</td>` : ''}
-        <td style="color:${lvl.isLevelTotal ? 'inherit' : 'var(--gris3)'};font-size:11px;">${lvl.label}</td>
-        <td style="text-align:right;">${fmtMontant(lvl.dot_ae)}</td>
-        <td style="text-align:right;">${fmtMontant(lvl.conso_ae)}</td>
-        <td style="text-align:right;">${fmtRejb(lvl.rejb_ae)}</td>
-        <td style="text-align:right;">${fmtTaux(lvl.taux_ae, lvl.dot_ae)}</td>
-        <td style="text-align:right;">${fmtMontant(lvl.dot_cp)}</td>
-        <td style="text-align:right;">${fmtMontant(lvl.conso_cp)}</td>
-        <td style="text-align:right;">${fmtTaux(lvl.taux_cp, lvl.dot_cp)}</td>
-        <td style="text-align:right;color:var(--gris2);">${lvl.isLevelTotal ? fmtMoy(moyCpTotal) : '—'}</td>
-      </tr>`).join('');
-  };
-
-  const natureVals = (key) => isSiege
-    ? { local: {}, central: {}, total: { dot_ae: data[`dot_ae_${key}`], conso_ae: data[`conso_ae_${key}`], rejb_ae: data[`rejb_ae_${key}`], taux_ae: data[`taux_ae_${key}`], dot_cp: data[`dot_cp_${key}`], conso_cp: data[`conso_cp_${key}`], taux_cp: data[`taux_cp_${key}`] } }
-    : {
-        local:   { dot_ae: data[`dot_ae_${key}_local`],   conso_ae: data[`conso_ae_${key}_local`],   rejb_ae: data[`rejb_ae_${key}_local`],   taux_ae: data[`taux_ae_${key}_local`],   dot_cp: data[`dot_cp_${key}_local`],   conso_cp: data[`conso_cp_${key}_local`],   taux_cp: data[`taux_cp_${key}_local`] },
-        central: { dot_ae: data[`dot_ae_${key}_central`], conso_ae: data[`conso_ae_${key}_central`], rejb_ae: data[`rejb_ae_${key}_central`], taux_ae: data[`taux_ae_${key}_central`], dot_cp: data[`dot_cp_${key}_central`], conso_cp: data[`conso_cp_${key}_central`], taux_cp: data[`taux_cp_${key}_central`] },
-        total:   { dot_ae: data[`dot_ae_${key}`], conso_ae: data[`conso_ae_${key}`], rejb_ae: data[`rejb_ae_${key}`], taux_ae: data[`taux_ae_${key}`], dot_cp: data[`dot_cp_${key}`], conso_cp: data[`conso_cp_${key}`], taux_cp: data[`taux_cp_${key}`] },
-      };
-
-  let html = '';
-  html += buildBOPRows('Véhicules',      natureVals('vehicules'),      moy?.taux_cp_vehicules);
-  html += buildBOPRows('Fonctionnement', natureVals('fonctionnement'), moy?.taux_cp_fonctionnement);
-  html += buildBOPRows('Immobilier',     natureVals('immo'),           moy?.taux_cp_immo);
-
-  // Grand total (toutes natures, hors T6)
-  const totalVals = isSiege
-    ? { local: {}, central: {}, total: getBudgetPillValues(data, 'total') }
-    : { local: getBudgetPillValues(data, 'local'), central: getBudgetPillValues(data, 'central'), total: getBudgetPillValues(data, 'total') };
-  html += buildBOPRows('<strong>Total</strong>', totalVals, moy?.taux_cp_total, true);
-
-  // T6 — jamais ventilé Local/Central, ligne unique comme avant
-  const t6Label = isDI
-    ? 'T6 Buralistes <span style="font-weight:400;font-style:italic;color:var(--gris3);font-size:11px;">(pour information — consolidé au niveau DG)</span>'
-    : 'T6 Buralistes';
-  html += `
-    <tr${isDI ? ' style="color:var(--gris2);"' : ''}>
-      <td>${t6Label}</td>
-      <td>—</td>
-      <td style="text-align:right;">${fmtMontant(data.dot_ae_t6)}</td>
-      <td style="text-align:right;">${fmtMontant(data.conso_ae_t6)}</td>
-      <td style="text-align:right;">${fmtRejb(data.rejb_ae_t6)}</td>
-      <td style="text-align:right;">${fmtTaux(data.taux_ae_t6, data.dot_ae_t6)}</td>
-      <td style="text-align:right;">${fmtMontant(data.dot_cp_t6)}</td>
-      <td style="text-align:right;">${fmtMontant(data.conso_cp_t6)}</td>
-      <td style="text-align:right;">${fmtTaux(data.taux_cp_t6, data.dot_cp_t6)}</td>
-      <td style="text-align:right;color:var(--gris2);">${fmtMoy(moy?.taux_cp_t6)}</td>
+  // REJB stocké en négatif côté Grist : affiché tel quel, sans second signe.
+  const fmtRejb = x => (x == null || x === 0) ? '—' : `<span style="color:var(--gris3);">${formatCurrency(x, 0)}</span>`;
+  const fmtReste = x => x == null ? '—'
+    : `<span style="color:${x < 0 ? 'var(--rouge)' : 'inherit'};">${formatCurrency(x, 0)}</span>`;
+  const trStyle = opts.isTotal ? 'font-weight:600;background:var(--gris4);border-top:2px solid var(--bord);'
+    : (opts.muted ? 'color:var(--gris2);' : '');
+  return `
+    <tr style="${trStyle}">
+      <td>${label}</td>
+      <td style="text-align:right;">${fmtM(v.dot_ae)}</td>
+      <td style="text-align:right;">${fmtM(v.conso_ae)}</td>
+      <td style="text-align:right;">${fmtRejb(v.rejb_ae)}</td>
+      <td style="text-align:right;">${fmtTaux(v.taux_ae, v.dot_ae)}</td>
+      <td style="text-align:right;">${fmtReste(v.reste_ae)}</td>
+      <td style="text-align:right;">${fmtM(v.dot_cp)}</td>
+      <td style="text-align:right;">${fmtM(v.conso_cp)}</td>
+      <td style="text-align:right;">${fmtTaux(v.taux_cp, v.dot_cp)}</td>
     </tr>`;
+}
 
-  tbody.innerHTML = html;
+/** Tableaux d'exécution des encadrés BOP local et BOP central. */
+function createBudgetBOPTables(data, structureId, isDI, annee) {
+  const loc = getBudgetLocalLines(data, structureId);
+  const cen = getBudgetCentralLines(data, structureId);
+
+  const tbLocal = document.getElementById('budget-local-tbody');
+  if (tbLocal) {
+    tbLocal.innerHTML =
+      buildBudgetBOPRowHTML('Véhicules', loc.vehicules) +
+      buildBudgetBOPRowHTML('Fonctionnement', loc.fonctionnement) +
+      buildBudgetBOPRowHTML('Total BOP local', loc.total, { isTotal: true });
+  }
+
+  const tbCentral = document.getElementById('budget-central-tbody');
+  if (tbCentral) {
+    const t6Label = isDI
+      ? 'T6 Buralistes <span style="font-weight:400;font-style:italic;color:var(--gris3);font-size:11px;">(pour information — consolidé au niveau DG)</span>'
+      : 'T6 Buralistes';
+    tbCentral.innerHTML =
+      buildBudgetBOPRowHTML('Immobilier', cen.immo) +
+      buildBudgetBOPRowHTML(t6Label, cen.t6, { muted: isDI });
+  }
+
+  ['budget-local-table-title', 'budget-central-table-title'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = `Exécution budgétaire ${annee} — Taux AE hors REJB`;
+  });
 }
 
 function refreshFraisMission(structureId, annee) {
@@ -7406,26 +7438,72 @@ function buildBudgetCategoryXLSXRows(data, moy, isDI) {
   return rows;
 }
 
-function buildBudgetMensuelXLSXRows(sid) {
+/**
+ * Lignes de la feuille XLSX "Budget" : taux de synthèse (Total), taux BOP
+ * local, puis tableaux d'exécution BOP local / BOP central — mêmes calculs
+ * que les encadrés à l'écran (getBudgetLocalLines / getBudgetCentralLines).
+ */
+function buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget) {
+  const pct = v => v == null || isNaN(v) ? '' : (v * 100).toFixed(1) + ' %';
+  const n = v => v == null || isNaN(v) ? '' : Math.round(v);
+  const perimetre = getPerimetreBudget(sid);
+  const moyNat = getWeightedBudgetMoyennes('National', budgetAnnee);
+  const moyPer = getWeightedBudgetMoyennes(perimetre, budgetAnnee);
+  const siege = _isStructureSiege(sid);
   const isDI = _isStructureDI(sid);
-  const suffix = isDI ? ', hors buralistes' : '';
+  const rows = [
+    ['Indicateur', 'Valeur', 'Moyenne perimetre (' + perimetre + ')', 'Moyenne nationale'],
+    ['Date des donnees', dateBudget || '', '', ''],
+  ];
+  if (!budgetD) return rows;
+  const loc = getBudgetLocalLines(budgetD, sid);
+  const cen = getBudgetCentralLines(budgetD, sid);
+  const kLocAE = siege ? 'taux_ae_total' : 'taux_ae_total_local';
+  const kLocCP = siege ? 'taux_cp_total' : 'taux_cp_total_local';
+  rows.push(['Synthese - Taux AE hors REJB (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_ae_total), pct(moyPer?.taux_ae_total), pct(moyNat?.taux_ae_total)]);
+  rows.push(['Synthese - Taux CP (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_cp_total), pct(moyPer?.taux_cp_total), pct(moyNat?.taux_cp_total)]);
+  rows.push(['BOP local - Taux AE hors REJB', pct(loc.total.taux_ae), pct(moyPer?.[kLocAE]), pct(moyNat?.[kLocAE])]);
+  rows.push(['BOP local - Taux CP', pct(loc.total.taux_cp), pct(moyPer?.[kLocCP]), pct(moyNat?.[kLocCP])]);
+
+  const head = ['Categorie','Dotation AE','Conso AE','REJB AE','Taux AE hors REJB','Reste AE','Dotation CP','Conso CP','Taux CP'];
+  const line = (label, v) => [label, n(v.dot_ae), n(v.conso_ae), n(v.rejb_ae), pct(v.taux_ae), n(v.reste_ae), n(v.dot_cp), n(v.conso_cp), pct(v.taux_cp)];
+  rows.push([]);
+  rows.push(['BOP local - Execution budgetaire ' + budgetAnnee]);
+  rows.push(head);
+  rows.push(line('Vehicules', loc.vehicules));
+  rows.push(line('Fonctionnement', loc.fonctionnement));
+  rows.push(line('Total BOP local', loc.total));
+  rows.push([]);
+  rows.push(['BOP central - Execution budgetaire ' + budgetAnnee]);
+  rows.push(head);
+  rows.push(line('Immobilier', cen.immo));
+  rows.push(line('T6 Buralistes' + (isDI ? ' (pour information, consolide au DG)' : ''), cen.t6));
+  return rows;
+}
+
+function buildBudgetMensuelXLSXRows(sid) {
   const rows = [];
-  ['ae', 'cp'].forEach(poste => {
-    const spec = (typeof computeBudgetMensuelChartSpec === 'function')
-      ? computeBudgetMensuelChartSpec(sid, 'global', poste, 'eur') : null;
-    rows.push([`Progression mensuelle cumulee - ${poste.toUpperCase()} (Tous domaines${suffix})`]);
-    if (spec && spec.hasData) {
-      rows.push(['Annee','Jan','Fev','Mar','Avr','Mai','Juin','Juil','Aout','Sep','Oct','Nov','Dec','Dotation (EUR)']);
-      spec.annees.forEach(annee => {
-        const serie = spec.series[annee] || [];
-        const dot = spec.dotByAnnee[annee];
-        const dotTxt = dot ? Math.round(dot.value) + (dot.estime ? ' (estimee)' : '') : '';
-        rows.push([annee, ...serie.map(v => v == null ? '' : Math.round(v)), dotTxt]);
+  // Mêmes blocs et domaines que l'écran (BOP local / BOP central).
+  Object.entries(BUDGET_MENSUEL_BLOCKS).forEach(([block, cfg]) => {
+    cfg.domains.forEach(d => {
+      const domain = resolveBudgetMensuelDomain(block, d.key, sid);
+      ['ae', 'cp'].forEach(poste => {
+        const spec = computeBudgetMensuelChartSpec(sid, domain, poste, 'eur');
+        rows.push([`Progression mensuelle cumulee - ${cfg.label} - ${d.label} - ${poste.toUpperCase()}`]);
+        if (spec && spec.hasData) {
+          rows.push(['Annee','Jan','Fev','Mar','Avr','Mai','Juin','Juil','Aout','Sep','Oct','Nov','Dec','Dotation (EUR)']);
+          spec.annees.forEach(annee => {
+            const serie = spec.series[annee] || [];
+            const dot = spec.dotByAnnee[annee];
+            const dotTxt = dot ? Math.round(dot.value) + (dot.estime ? ' (estimee)' : '') : '';
+            rows.push([annee, ...serie.map(v => v == null ? '' : Math.round(v)), dotTxt]);
+          });
+        } else {
+          rows.push(['Aucune donnee mensuelle disponible']);
+        }
+        rows.push([]);
       });
-    } else {
-      rows.push(['Aucune donnee mensuelle disponible']);
-    }
-    rows.push([]);
+    });
   });
 
   // Détail Fonctionnement (Loyer/Formation/Missions/Contentieux, CP) — pour
@@ -7582,28 +7660,7 @@ function exportToXLSX() {
   const comD    = typeof getCommunicationData==='function' ? getCommunicationData(sid) : null;
   const dateBudget = budgetD && budgetD.date_import ? budgetD.date_import.toLocaleDateString('fr-FR') : t('budget-date-import');
   const dateCom    = comD && comD.date_import ? comD.date_import.toLocaleDateString('fr-FR') : t('com-date-import');
-  // Taux Local (métrique principale des pilules) ; repli sur le Total pour
-  // le DG, qui n'a pas de Local/Central (taux_ae_total_local vaut null).
-  const tauxAEexp = budgetD ? (budgetD.taux_ae_total_local != null ? budgetD.taux_ae_total_local : budgetD.taux_ae_total) : null;
-  const tauxCPexp = budgetD ? (budgetD.taux_cp_total_local != null ? budgetD.taux_cp_total_local : budgetD.taux_cp_total) : null;
-  // Le DG n'a pas de Local/Central : le libellé doit refléter qu'on affiche
-  // alors son taux Total (seule métrique pertinente pour lui), pas le Local.
-  const niveauLabelExp = budgetD && budgetD.taux_ae_total_local == null ? 'Total' : 'Local';
-
-  const budgetRows = [
-    ['Indicateur','Valeur','Moyenne nationale'],
-    ['Date des donnees', dateBudget, ''],
-    [`Taux conso AE - ${niveauLabelExp}`, tauxAEexp!=null ? (tauxAEexp*100).toFixed(1)+' %' : '', t('budget-pill-ae-national')],
-    [`Taux conso CP - ${niveauLabelExp}`, tauxCPexp!=null ? (tauxCPexp*100).toFixed(1)+' %' : '', t('budget-pill-cp-national')],
-  ];
-  if (budgetD) {
-    const isDIexp = _isStructureDI(sid);
-    const perimetreExp = typeof getPerimetreBudget==='function' ? getPerimetreBudget(sid) : null;
-    const moyPerimetreExp = perimetreExp && typeof getWeightedBudgetMoyennes==='function' ? getWeightedBudgetMoyennes(perimetreExp, budgetAnnee) : null;
-    budgetRows.push([]);
-    budgetRows.push(['Execution budgetaire par categorie '+budgetAnnee]);
-    buildBudgetCategoryXLSXRows(budgetD, moyPerimetreExp, isDIexp).forEach(r => budgetRows.push(r));
-  }
+  const budgetRows = buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget);
   addSheet('Budget', budgetRows);
 
   // ── 3bis. Budget_Mensuel (suivi mensuel cumulé, nouveauté) ─────
@@ -8142,26 +8199,7 @@ function exportToXLSXWorkbook(struct, annee) {
   const comD    = typeof getCommunicationData==='function' ? getCommunicationData(sid) : null;
   const dateBudget = budgetD && budgetD.date_import ? budgetD.date_import.toLocaleDateString('fr-FR') : t('budget-date-import');
   const dateCom    = comD && comD.date_import ? comD.date_import.toLocaleDateString('fr-FR') : t('com-date-import');
-  const tauxAEexp = budgetD ? (budgetD.taux_ae_total_local != null ? budgetD.taux_ae_total_local : budgetD.taux_ae_total) : null;
-  const tauxCPexp = budgetD ? (budgetD.taux_cp_total_local != null ? budgetD.taux_cp_total_local : budgetD.taux_cp_total) : null;
-  // Le DG n'a pas de Local/Central : le libellé doit refléter qu'on affiche
-  // alors son taux Total (seule métrique pertinente pour lui), pas le Local.
-  const niveauLabelExp = budgetD && budgetD.taux_ae_total_local == null ? 'Total' : 'Local';
-
-  const budgetRows = [
-    ['Indicateur','Valeur','Moyenne nationale'],
-    ['Date des donnees', dateBudget, ''],
-    [`Taux conso AE - ${niveauLabelExp}`, tauxAEexp!=null ? (tauxAEexp*100).toFixed(1)+' %' : '', t('budget-pill-ae-national')],
-    [`Taux conso CP - ${niveauLabelExp}`, tauxCPexp!=null ? (tauxCPexp*100).toFixed(1)+' %' : '', t('budget-pill-cp-national')],
-  ];
-  if (budgetD) {
-    const isDIexp = _isStructureDI(sid);
-    const perimetreExp = typeof getPerimetreBudget==='function' ? getPerimetreBudget(sid) : null;
-    const moyPerimetreExp = perimetreExp && typeof getWeightedBudgetMoyennes==='function' ? getWeightedBudgetMoyennes(perimetreExp, budgetAnnee) : null;
-    budgetRows.push([]);
-    budgetRows.push(['Execution budgetaire par categorie '+budgetAnnee]);
-    buildBudgetCategoryXLSXRows(budgetD, moyPerimetreExp, isDIexp).forEach(r => budgetRows.push(r));
-  }
+  const budgetRows = buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget);
   addSheet('Budget', budgetRows);
 
   // ── Budget_Mensuel (suivi mensuel cumulé, nouveauté) ──────────
