@@ -1367,7 +1367,7 @@
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:20px;">
     <div class="kpi-card">
-    <div class="kpi-card-label" id="budget-pill-total-ae-label">Consommation AE (hors REJB) — Total</div>
+    <div class="kpi-card-label" id="budget-pill-total-ae-label">Consommation AE (y.c. REJB) — Total</div>
     <div class="kpi-card-value" style="font-size:28px;" id="budget-pill-total-ae-taux">—</div>
     <div id="budget-pill-total-ae-montants" style="font-weight:600;margin-bottom:8px;">—</div>
     <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--gris4,#e0e0e0);">
@@ -1388,8 +1388,8 @@
 
     <div class="chart-grid">
     <div class="chart-container">
-    <div class="chart-title">Araignée budgétaire — AE (hors REJB)</div>
-    <div class="chart-subtitle" id="budget-radar-ae-subtitle">Véhicules · Fonctionnement · Immobilier · Buralistes — structure vs moyenne nationale</div>
+    <div class="chart-title">Araignée budgétaire — AE (y.c. REJB)</div>
+    <div class="chart-subtitle" id="budget-radar-ae-subtitle">Véhicules · Fonctionnement · Immobilier - UO technique · Buralistes — structure vs moyenne nationale</div>
     <div class="chart-wrapper" style="position:relative;height:240px;">
     <canvas id="chart-budget-radar-ae"></canvas>
     </div>
@@ -1397,7 +1397,7 @@
     </div>
     <div class="chart-container">
     <div class="chart-title">Araignée budgétaire — CP</div>
-    <div class="chart-subtitle" id="budget-radar-cp-subtitle">Véhicules · Fonctionnement · Immobilier · Buralistes — structure vs moyenne nationale</div>
+    <div class="chart-subtitle" id="budget-radar-cp-subtitle">Véhicules · Fonctionnement · Immobilier - UO technique · Buralistes — structure vs moyenne nationale</div>
     <div class="chart-wrapper" style="position:relative;height:240px;">
     <canvas id="chart-budget-radar-cp"></canvas>
     </div>
@@ -1411,11 +1411,11 @@
     <div class="budget-box-header">
     <span class="budget-box-icon">🏢</span>
     <span class="budget-box-title">BOP local</span>
-    <span class="budget-box-sub">Véhicules + Fonctionnement — hors REJB, hors buralistes, hors immobilier</span>
+    <span class="budget-box-sub">Véhicules + Fonctionnement — hors buralistes, hors immobilier</span>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:20px;">
     <div class="kpi-card">
-    <div class="kpi-card-label" id="budget-pill-local-ae-label">Consommation AE (hors REJB) — BOP local</div>
+    <div class="kpi-card-label" id="budget-pill-local-ae-label">Consommation AE (y.c. REJB) — BOP local</div>
     <div class="kpi-card-value" style="font-size:28px;" id="budget-pill-local-ae-taux">—</div>
     <div id="budget-pill-local-ae-montants" style="font-weight:600;margin-bottom:8px;">—</div>
     <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--gris4,#e0e0e0);">
@@ -1560,7 +1560,7 @@
     <th style="text-align:right;">Dotation AE</th>
     <th style="text-align:right;">Conso AE</th>
     <th style="text-align:right;">REJB AE</th>
-    <th style="text-align:right;">Taux AE<br><span style="font-weight:400;font-size:10px;">hors REJB</span></th>
+    <th style="text-align:right;">Taux AE<br><span style="font-weight:400;font-size:10px;">y.c. REJB</span></th>
     <th style="text-align:right;">Reste AE</th>
     <th style="text-align:right;">Dotation CP</th>
     <th style="text-align:right;">Conso CP</th>
@@ -1578,7 +1578,7 @@
     <div class="budget-box-header">
     <span class="budget-box-icon">🏛️</span>
     <span class="budget-box-title">BOP central</span>
-    <span class="budget-box-sub">Immobilier + Buralistes</span>
+    <span class="budget-box-sub">Immobilier - UO technique + Buralistes</span>
     </div>
     <div class="chart-container" style="margin-bottom:20px;">
     <div id="bm-central-host">
@@ -1590,7 +1590,7 @@
     <button id="bm-central-btn-pct" onclick="setBudgetMensuelUnit('central','pct')" style="border:none;background:transparent;color:var(--gris2);padding:5px 12px;border-radius:5px;font-size:12px;font-weight:500;cursor:pointer;">%</button>
     </div>
     <select id="bm-central-domain" onchange="setBudgetMensuelDomain('central', this.value)" style="font-size:12px;padding:4px 8px;border:1px solid var(--bord);border-radius:5px;font-family:'Marianne',sans-serif;">
-    <option value="immo">Immobilier</option>
+    <option value="immo">Immobilier - UO technique</option>
     <option value="t6">T6 Buralistes</option>
     </select>
     </div>
@@ -1640,7 +1640,7 @@
     <th style="text-align:right;">Dotation AE</th>
     <th style="text-align:right;">Conso AE</th>
     <th style="text-align:right;">REJB AE</th>
-    <th style="text-align:right;">Taux AE<br><span style="font-weight:400;font-size:10px;">hors REJB</span></th>
+    <th style="text-align:right;">Taux AE<br><span style="font-weight:400;font-size:10px;">y.c. REJB</span></th>
     <th style="text-align:right;">Reste AE</th>
     <th style="text-align:right;">Dotation CP</th>
     <th style="text-align:right;">Conso CP</th>
@@ -1651,14 +1651,6 @@
     </table>
     </div>
     </div>
-    </div>
-
-    <!-- Commentaire Budget -->
-    <div style="margin-top:20px;">
-    <label style="display:block;font-weight:600;margin-bottom:6px;color:var(--gris2);font-size:12px;">💬 Analyse de l'indicateur</label>
-    <textarea id="budget-commentaire"
-    style="width:100%;min-height:60px;padding:10px;border:1px solid var(--bord);border-radius:6px;font-family:'Marianne',sans-serif;font-size:12px;resize:vertical;"
-    placeholder="Ajouter un commentaire sur le budget et la consommation..."></textarea>
     </div>
 
     </div><!-- fin section Budget & Consommation -->
@@ -1761,13 +1753,6 @@
     </table>
     </div>
 
-    <!-- Commentaire Communication -->
-    <div style="margin-top: 16px;">
-    <label style="display: block; font-weight: 600; margin-bottom: 6px; color: var(--gris2); font-size: 12px;">💬 Analyse de l'indicateur</label>
-    <textarea id="com-commentaire"
-    style="width: 100%; min-height: 60px; padding: 10px; border: 1px solid var(--bord); border-radius: 6px; font-family: 'Marianne', sans-serif; font-size: 12px; resize: vertical;"
-    placeholder="Ajouter un commentaire sur les dépenses de communication..."></textarea>
-    </div>
     </div><!-- fin section Dépenses de communication -->
 
     <!-- ═══════════════════════════════════════════════════ -->

@@ -2865,7 +2865,6 @@ function refreshCommunication(structureId, annee) {
     if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:20px;color:var(--orange);font-style:italic;">⚠️ Aucune donnée disponible</td></tr>`;
     const chartExist = Chart.getChart('chart-com-evolution');
     if (chartExist) chartExist.destroy();
-    setMDEValue('com-commentaire', '');
     return;
   }
 
@@ -3046,8 +3045,8 @@ function refreshCommunication(structureId, annee) {
   });
   tbody.innerHTML = html;
 
-  // ── Commentaire ────────────────────────────────────────────────
-  initSectionMDE('com-commentaire', structureId, annee, 'Communication');
+  // Pas de zone « Analyse de l'indicateur » pour la communication : données
+  // actualisées fréquemment, sans texte à maintenir.
 }
 
 
@@ -3613,7 +3612,7 @@ function _isStructureSiege(sid) {
 }
 
 /** Valeurs d'une ligne (nature × niveau). Le reste AE est dérivé du taux AE
- * hors REJB (dot × (1 − taux)) : il reste ainsi toujours cohérent avec le taux
+ * y.c. REJB (dot × (1 − taux)) : il reste ainsi toujours cohérent avec le taux
  * affiché, quelle que soit la convention de signe du REJB. */
 function getBudgetLineValues(data, key, level) {
   const sfx = level === 'total' ? '' : `_${level}`;
@@ -3737,7 +3736,6 @@ function refreshBudget(structureId, annee) {
 
   if (!dataN) {
     _resetBudgetDisplay(annee);
-    initSectionMDE('budget-commentaire', structureId, annee, 'Budget');
     return;
   }
 
@@ -3753,8 +3751,8 @@ function refreshBudget(structureId, annee) {
   const suffixeT6 = isDI ? ', hors buralistes' : '';
   const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
-  // ════ 1. SYNTHÈSE : taux Total AE (hors REJB) / CP + araignées ════
-  setText('budget-pill-total-ae-label', `Consommation AE (hors REJB) — Total${suffixeT6}`);
+  // ════ 1. SYNTHÈSE : taux Total AE (y.c. REJB) / CP + araignées ════
+  setText('budget-pill-total-ae-label', `Consommation AE (y.c. REJB) — Total${suffixeT6}`);
   setText('budget-pill-total-cp-label', `Consommation CP — Total${suffixeT6}`);
   const tot = getBudgetPillValues(dataN, 'total');
   renderBudgetPill('total', 'ae', tot.taux_ae, tot.conso_ae, tot.dot_ae, moyPerimetre?.taux_ae_total, moyNational?.taux_ae_total, libPerimetre);
@@ -3766,7 +3764,7 @@ function refreshBudget(structureId, annee) {
   // ════ 2. BOP LOCAL : Véhicules + Fonctionnement ════
   // Le DG n'a pas de ventilation Local/Central -> comparaison sur son Total.
   const loc = getBudgetLocalLines(dataN, structureId);
-  setText('budget-pill-local-ae-label', 'Consommation AE (hors REJB) — BOP local');
+  setText('budget-pill-local-ae-label', 'Consommation AE (y.c. REJB) — BOP local');
   setText('budget-pill-local-cp-label', 'Consommation CP — BOP local');
   const moyKeyAE = isSiege ? 'taux_ae_total' : 'taux_ae_total_local';
   const moyKeyCP = isSiege ? 'taux_cp_total' : 'taux_cp_total_local';
@@ -3781,8 +3779,8 @@ function refreshBudget(structureId, annee) {
 
   // ════ Tableaux d'exécution local / central ════
   createBudgetBOPTables(dataN, structureId, isDI, annee);
-
-  initSectionMDE('budget-commentaire', structureId, annee, 'Budget');
+  // Pas de zone « Analyse de l'indicateur » pour le budget : données actualisées
+  // fréquemment, sans texte à maintenir.
 }
 
 // ── Coloration selon écart à la moyenne nationale (points de %) ──────────────
@@ -3806,7 +3804,7 @@ function budgetClrStyle(v, ref, hasDot = true) {
   return m[budgetColorClass(v, ref, hasDot)] || '#aaa';
 }
 
-const BUDGET_CAT_LABELS = ['Véhicules', 'Fonctionnement', 'T6 Buralistes', 'Immobilier'];
+const BUDGET_CAT_LABELS = ['Véhicules', 'Fonctionnement', 'T6 Buralistes', 'Immobilier - UO technique'];
 const BUDGET_CAT_COLORS = ['#0891B2', '#1351A8', '#8E44AD', '#8D6E63'];
 const BUDGET_CAT_KEYS   = ['vehicules', 'fonctionnement', 't6', 'immo'];
 
@@ -3979,7 +3977,7 @@ const BUDGET_MENSUEL_BLOCKS = {
   central: {
     label: 'BOP central',
     domains: [
-      { key: 'immo', label: 'Immobilier' },
+      { key: 'immo', label: 'Immobilier - UO technique' },
       { key: 't6',   label: 'T6 Buralistes' },
     ],
   },
@@ -4484,7 +4482,7 @@ function renderBudgetMensuelPosteChart(structureId, poste) {
     const subEl = document.getElementById('budget-mensuel-loyer-subtitle');
     if (subEl) {
       subEl.textContent = spec.loyerAnnuelEstime
-        ? `Loyer annuel estimé (Immobilier) : ${formatCurrency(spec.loyerAnnuelEstime, 0)}`
+        ? `Loyer annuel estimé d'après SI DIE - cf. indicateur Immobilier : ${formatCurrency(spec.loyerAnnuelEstime, 0)}`
         : 'Aucun loyer renseigné dans Immobilier pour cette structure';
     }
   }
@@ -4716,13 +4714,13 @@ function createBudgetBOPTables(data, structureId, isDI, annee) {
       ? 'T6 Buralistes <span style="font-weight:400;font-style:italic;color:var(--gris3);font-size:11px;">(pour information — consolidé au niveau DG)</span>'
       : 'T6 Buralistes';
     tbCentral.innerHTML =
-      buildBudgetBOPRowHTML('Immobilier', cen.immo) +
+      buildBudgetBOPRowHTML('Immobilier - UO technique', cen.immo) +
       buildBudgetBOPRowHTML(t6Label, cen.t6, { muted: isDI });
   }
 
   ['budget-local-table-title', 'budget-central-table-title'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.textContent = `Exécution budgétaire ${annee} — Taux AE hors REJB`;
+    if (el) el.textContent = `Exécution budgétaire ${annee} — Taux AE y.c. REJB (Conso AE et REJB rapportés à la dotation)`;
   });
 }
 
@@ -6536,7 +6534,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
   // 1. Lire via _mdeInstances (keyed par textarea id) — source de vérité EasyMDE
   // 2. Fallback : lire le textarea natif directement par id connu
   // 3. Fallback : chercher tout textarea dans la section
-  const _knownMdeIds = ['rh-commentaire','budget-commentaire','com-commentaire',
+  const _knownMdeIds = ['rh-commentaire',
                         'fonct-commentaire','fm-commentaire','it-commentaire','veh-commentaire','immo-commentaire'];
 
   // D'abord : collecter toutes les valeurs depuis _mdeInstances directement
@@ -6688,35 +6686,34 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
           c !== innerCommentDiv && c.style.display !== 'none' && c.scrollHeight > 5
         );
 
-        // Aplatir récursivement les enfants trop grands (> une page) en leurs sous-enfants
-        // → traite les tableaux de sites Immobilier et autres blocs profonds
+        // Aplatir récursivement les enfants trop grands (> une page) en leurs
+        // sous-enfants (tableaux de sites Immobilier, encadrés budgétaires...).
+        // Retourne des groupes de blocs ; à chaque niveau, un petit premier
+        // enfant (titre d'encadré, en-tête de section) est gardé avec le bloc
+        // qui le suit pour ne jamais se retrouver seul en bas de page.
+        const keepHeaderWithNext = (els, groups) => {
+          if (groups.length >= 2 && groups[0].length === 1 && groups[0][0] === els[0]
+              && (els[0].scrollHeight || 0) < 80) {
+            groups[1] = [els[0], ...groups[1]];
+            groups.shift();
+          }
+          return groups;
+        };
         async function flattenForPDF(el) {
           const elH = el.scrollHeight * (imgWidth / (el.scrollWidth || 1));
-          if (elH <= fullPageH) return [el]; // tient sur une page → bloc unitaire
-          // Trop grand → descendre dans ses enfants directs visibles
+          if (elH <= fullPageH) return [[el]]; // tient sur une page → bloc unitaire
           const subKids = Array.from(el.children).filter(c =>
             c.style.display !== 'none' && c.scrollHeight > 5
           );
-          if (subKids.length === 0) return [el]; // pas d'enfants → forcer slicing
+          if (subKids.length === 0) return [[el]]; // pas d'enfants → forcer slicing
           const result = [];
           for (const k of subKids) result.push(...await flattenForPDF(k));
-          return result;
+          return keepHeaderWithNext(subKids, result);
         }
 
-        // Grouper le premier enfant (section-header, petit) avec le suivant
         let groups = [];
-        if (kids.length >= 2 && (kids[0].scrollHeight || 0) < 80) {
-          groups.push([kids[0], kids[1]]);
-          for (let i = 2; i < kids.length; i++) {
-            const flat = await flattenForPDF(kids[i]);
-            flat.forEach(f => groups.push([f]));
-          }
-        } else {
-          for (const k of kids) {
-            const flat = await flattenForPDF(k);
-            flat.forEach(f => groups.push([f]));
-          }
-        }
+        for (const k of kids) groups.push(...await flattenForPDF(k));
+        groups = keepHeaderWithNext(kids, groups);
 
         for (const group of groups) {
           const captured = [];
@@ -7391,7 +7388,7 @@ function buildBudgetCategoryXLSXRows(data, moy, isDI) {
   const fmtN = v => v == null ? '' : Math.round(v);
   const fmtPct = v => v == null || isNaN(v) ? '' : (v * 100).toFixed(1);
 
-  const rows = [['Categorie','Niveau','Dotation AE','Conso AE','REJB AE','Taux AE hors REJB (%)','Dotation CP','Conso CP','Taux CP (%)','Moy. perimetre CP (%)']];
+  const rows = [['Categorie','Niveau','Dotation AE','Conso AE','REJB AE','Taux AE y.c. REJB (%)','Dotation CP','Conso CP','Taux CP (%)','Moy. perimetre CP (%)']];
 
   const levelVals = (key) => isSiege
     ? { total: { dot_ae: data[`dot_ae_${key}`], conso_ae: data[`conso_ae_${key}`], rejb_ae: data[`rejb_ae_${key}`], taux_ae: data[`taux_ae_${key}`], dot_cp: data[`dot_cp_${key}`], conso_cp: data[`conso_cp_${key}`], taux_cp: data[`taux_cp_${key}`] } }
@@ -7460,12 +7457,12 @@ function buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget) {
   const cen = getBudgetCentralLines(budgetD, sid);
   const kLocAE = siege ? 'taux_ae_total' : 'taux_ae_total_local';
   const kLocCP = siege ? 'taux_cp_total' : 'taux_cp_total_local';
-  rows.push(['Synthese - Taux AE hors REJB (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_ae_total), pct(moyPer?.taux_ae_total), pct(moyNat?.taux_ae_total)]);
+  rows.push(['Synthese - Taux AE y.c. REJB (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_ae_total), pct(moyPer?.taux_ae_total), pct(moyNat?.taux_ae_total)]);
   rows.push(['Synthese - Taux CP (Total' + (isDI ? ', hors buralistes' : '') + ')', pct(budgetD.taux_cp_total), pct(moyPer?.taux_cp_total), pct(moyNat?.taux_cp_total)]);
-  rows.push(['BOP local - Taux AE hors REJB', pct(loc.total.taux_ae), pct(moyPer?.[kLocAE]), pct(moyNat?.[kLocAE])]);
+  rows.push(['BOP local - Taux AE y.c. REJB', pct(loc.total.taux_ae), pct(moyPer?.[kLocAE]), pct(moyNat?.[kLocAE])]);
   rows.push(['BOP local - Taux CP', pct(loc.total.taux_cp), pct(moyPer?.[kLocCP]), pct(moyNat?.[kLocCP])]);
 
-  const head = ['Categorie','Dotation AE','Conso AE','REJB AE','Taux AE hors REJB','Reste AE','Dotation CP','Conso CP','Taux CP'];
+  const head = ['Categorie','Dotation AE','Conso AE','REJB AE','Taux AE y.c. REJB','Reste AE','Dotation CP','Conso CP','Taux CP'];
   const line = (label, v) => [label, n(v.dot_ae), n(v.conso_ae), n(v.rejb_ae), pct(v.taux_ae), n(v.reste_ae), n(v.dot_cp), n(v.conso_cp), pct(v.taux_cp)];
   rows.push([]);
   rows.push(['BOP local - Execution budgetaire ' + budgetAnnee]);
@@ -7476,7 +7473,7 @@ function buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget) {
   rows.push([]);
   rows.push(['BOP central - Execution budgetaire ' + budgetAnnee]);
   rows.push(head);
-  rows.push(line('Immobilier', cen.immo));
+  rows.push(line('Immobilier - UO technique', cen.immo));
   rows.push(line('T6 Buralistes' + (isDI ? ' (pour information, consolide au DG)' : ''), cen.t6));
   return rows;
 }
@@ -7834,8 +7831,6 @@ function exportToXLSX() {
   const cmtRows = [['Section','Texte (Markdown)']];
   [
     ["Vue d'ensemble", syntheseVal],
-    ['Budget',          mdeVal('budget-commentaire')],
-    ['Communication',   mdeVal('com-commentaire')],
     ['RH',              mdeVal('rh-commentaire')],
     ['Informatique',    mdeVal('it-commentaire')],
     ['Frais de Mission',mdeVal('fm-commentaire')],
@@ -8085,7 +8080,6 @@ async function executeXLSXExport(mode, filters) {
         const sections = [
           ["Vue d'ensemble", 'synthese-mde-textarea'],
           ['RH',             'rh-commentaire'],
-          ['Budget',         'budget-commentaire'],
           ['Informatique',   'it-commentaire'],
           ['FM',             'fm-commentaire'],
           ['Fonctionnement', 'fonct-commentaire'],
@@ -8293,7 +8287,7 @@ function exportToXLSXWorkbook(struct, annee) {
   const syntheseVal = (_mdeInstances&&_mdeInstances['synthese-mde-textarea']) ? _mdeInstances['synthese-mde-textarea'].value()
     : (typeof getCommentaire==='function' ? (getCommentaire(sid,annee,'Synthese')||'') : '');
   const cmtRows = [['Section','Texte (Markdown)']];
-  [["Vue d'ensemble",syntheseVal],['Budget',mdeVal('budget-commentaire')],['Communication',mdeVal('com-commentaire')],['RH',mdeVal('rh-commentaire')],['Informatique',mdeVal('it-commentaire')],['Frais de Mission',mdeVal('fm-commentaire')],['Fonctionnement',mdeVal('fonct-commentaire')],['Parc Automobile',mdeVal('veh-commentaire')],['Immobilier',mdeVal('immo-commentaire')]].forEach(([s,v])=>cmtRows.push([s,v||'']));
+  [["Vue d'ensemble",syntheseVal],['RH',mdeVal('rh-commentaire')],['Informatique',mdeVal('it-commentaire')],['Frais de Mission',mdeVal('fm-commentaire')],['Fonctionnement',mdeVal('fonct-commentaire')],['Parc Automobile',mdeVal('veh-commentaire')],['Immobilier',mdeVal('immo-commentaire')]].forEach(([s,v])=>cmtRows.push([s,v||'']));
   addSheet('Commentaires', cmtRows);
 
   return wb;
