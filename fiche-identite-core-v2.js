@@ -3640,6 +3640,7 @@ function getBudgetLineValues(data, key, level) {
   };
   v.conso_ae_net = (v.dot_ae > 0 && v.taux_ae != null) ? v.dot_ae * v.taux_ae : null;
   v.reste_ae = v.conso_ae_net != null ? v.dot_ae - v.conso_ae_net : null;
+  v.reste_cp = v.dot_cp > 0 ? v.dot_cp - (v.conso_cp || 0) : null;
   return v;
 }
 
@@ -3655,6 +3656,7 @@ function sumBudgetLines(lines) {
     reste_ae: dot_ae > 0 ? dot_ae - net : null,
     dot_cp, conso_cp,
     taux_cp: dot_cp > 0 ? conso_cp / dot_cp : null,
+    reste_cp: dot_cp > 0 ? dot_cp - conso_cp : null,
   };
 }
 
@@ -3723,7 +3725,7 @@ function _resetBudgetDisplay(annee) {
     const toggle = document.getElementById(`bm-${block}-table-toggle`);
     if (toggle) toggle.style.display = 'none';
   });
-  const msg = `<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--orange);font-style:italic;">⚠️ Aucune donnée budgétaire disponible pour ${annee}</td></tr>`;
+  const msg = `<tr><td colspan="10" style="text-align:center;padding:20px;color:var(--orange);font-style:italic;">⚠️ Aucune donnée budgétaire disponible pour ${annee}</td></tr>`;
   ['budget-local-tbody', 'budget-central-tbody'].forEach(id => {
     const tb = document.getElementById(id);
     if (tb) tb.innerHTML = msg;
@@ -4685,7 +4687,7 @@ function _restoreBudgetMensuelExportMode() {
 }
 
 
-/** Ligne HTML du tableau d'exécution BOP (9 colonnes). */
+/** Ligne HTML du tableau d'exécution BOP (10 colonnes). */
 function buildBudgetBOPRowHTML(label, v, opts = {}) {
   const fmtM = x => x == null ? '—' : formatCurrency(x, 0);
   const fmtTaux = (t, dot) => {
@@ -4712,6 +4714,7 @@ function buildBudgetBOPRowHTML(label, v, opts = {}) {
       <td style="text-align:right;">${fmtM(v.dot_cp)}</td>
       <td style="text-align:right;">${fmtM(v.conso_cp)}</td>
       <td style="text-align:right;">${fmtTaux(v.taux_cp, v.dot_cp)}</td>
+      <td style="text-align:right;">${fmtReste(v.reste_cp)}</td>
     </tr>`;
 }
 
@@ -7599,8 +7602,8 @@ function buildBudgetXLSXRows(sid, budgetD, budgetAnnee, dateBudget) {
   rows.push(['BOP local - Taux AE y.c. REJB', pct(loc.total.taux_ae), pct(moyPer?.[kLocAE]), pct(moyNat?.[kLocAE])]);
   rows.push(['BOP local - Taux CP', pct(loc.total.taux_cp), pct(moyPer?.[kLocCP]), pct(moyNat?.[kLocCP])]);
 
-  const head = ['Categorie','Dotation AE','Conso AE','REJB AE','Taux AE y.c. REJB','Reste AE','Dotation CP','Conso CP','Taux CP'];
-  const line = (label, v) => [label, n(v.dot_ae), n(v.conso_ae), n(v.rejb_ae), pct(v.taux_ae), n(v.reste_ae), n(v.dot_cp), n(v.conso_cp), pct(v.taux_cp)];
+  const head = ['Categorie','Dotation AE','Conso AE','REJB AE','Taux AE y.c. REJB','Reste AE','Dotation CP','Conso CP','Taux CP','Reste CP'];
+  const line = (label, v) => [label, n(v.dot_ae), n(v.conso_ae), n(v.rejb_ae), pct(v.taux_ae), n(v.reste_ae), n(v.dot_cp), n(v.conso_cp), pct(v.taux_cp), n(v.reste_cp)];
   rows.push([]);
   rows.push(['BOP local - Execution budgetaire ' + budgetAnnee]);
   rows.push(head);
