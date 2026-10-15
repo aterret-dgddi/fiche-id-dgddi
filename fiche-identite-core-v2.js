@@ -1052,9 +1052,21 @@ function getBudgetHistorique(structureId) {
  *            fonctionnement: {...}, vehicules: {...}, immo: {...} }
  * (valeur = null tant qu'aucune donnée n'a encore été vue pour cette année)
  */
+const _bmHistCache = { getBudgetMensuelHistorique: { data: null, bySid: new Map() }, getBudgetMensuelPosteHistorique: { data: null, bySid: new Map() } };
+
 function getBudgetMensuelHistorique(structureId) {
   const bm = FICHE_STATE.data.budget_mensuel;
   if (!bm || !bm.id) return null;
+  // Cache par structure, invalidé dès que la table est rechargée (nouvel objet).
+  const cache = _bmHistCache['getBudgetMensuelHistorique'];
+  if (cache.data !== bm) { cache.data = bm; cache.bySid = new Map(); }
+  if (cache.bySid.has(structureId)) return cache.bySid.get(structureId);
+  const result = _getBudgetMensuelHistoriqueImpl(structureId, bm);
+  cache.bySid.set(structureId, result);
+  return result;
+}
+
+function _getBudgetMensuelHistoriqueImpl(structureId, bm) {
 
   // Périmètre : structure + DR rattachées si DI (même logique que getBudgetHistorique)
   const idsToScan = [structureId];
@@ -4358,6 +4370,16 @@ function setBudgetMensuelPosteMode(poste, mode) {
 function getBudgetMensuelPosteHistorique(structureId) {
   const bm = FICHE_STATE.data.budget_mensuel;
   if (!bm || !bm.id) return null;
+  // Cache par structure, invalidé dès que la table est rechargée (nouvel objet).
+  const cache = _bmHistCache['getBudgetMensuelPosteHistorique'];
+  if (cache.data !== bm) { cache.data = bm; cache.bySid = new Map(); }
+  if (cache.bySid.has(structureId)) return cache.bySid.get(structureId);
+  const result = _getBudgetMensuelPosteHistoriqueImpl(structureId, bm);
+  cache.bySid.set(structureId, result);
+  return result;
+}
+
+function _getBudgetMensuelPosteHistoriqueImpl(structureId, bm) {
 
   const idsToScan = [structureId];
   const structures = FICHE_STATE.data.structures;
@@ -4623,24 +4645,22 @@ async function _prepareBudgetMensuelExportMode(structureId) {
         }
       });
       row.appendChild(grid);
-      exportDiv.appendChild(row);
 
-      // Tableau cumulé (€) pour chaque domaine — chaque bloc est un enfant
-      // direct pour rester une unité atomique au découpage PDF (flattenForPDF).
+      // Tableaux cumulés (€) AE/CP dans le même bloc que les graphiques :
+      // une seule capture html2canvas par domaine (chaque capture clone tout
+      // le document, c'est le poste de coût principal de l'export).
       ['ae', 'cp'].forEach(poste => {
         const spec = computeBudgetMensuelChartSpec(structureId, domain, poste, 'eur');
         if (!spec.hasData) return;
-        const tableBlock = document.createElement('div');
-        tableBlock.style.marginBottom = '10px';
         const tableTitle = document.createElement('div');
-        tableTitle.style.cssText = 'font-weight:600;font-size:11px;color:var(--gris3);margin-bottom:4px;';
-        tableTitle.textContent = `${d.label} — détail mensuel cumulé ${poste.toUpperCase()}`;
-        tableBlock.appendChild(tableTitle);
+        tableTitle.style.cssText = 'font-weight:600;font-size:11px;color:var(--gris3);margin:6px 0 4px;';
+        tableTitle.textContent = `Détail mensuel cumulé ${poste.toUpperCase()}`;
+        row.appendChild(tableTitle);
         const tableWrap = document.createElement('div');
         tableWrap.innerHTML = buildBudgetMensuelTableHTML(spec, 'eur', 'cumule');
-        tableBlock.appendChild(tableWrap);
-        exportDiv.appendChild(tableBlock);
+        row.appendChild(tableWrap);
       });
+      exportDiv.appendChild(row);
     });
   });
 
@@ -6662,6 +6682,92 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
 
     function doPageBreak() { _pdfCtx.addPage(); }
 
+    /**
+     * Place un bloc « titre + tableau » plus haut qu'une page : capture unique,
+     * découpe entre deux lignes du tableau, en-tête (thead) répété en haut de
+     * chaque page de continuation. Les positions des lignes sont mesurées dans
+     * le clone html2canvas (police système substituée), pas dans la page.
+     */
+    async function placeTableBlock(el, prefix) {
+      el.setAttribute('data-pdf-tbl', '1');
+      let geo = null;
+      const canvasT = await html2canvas(el, {
+        scale: 1.5, useCORS: true, logging: false, backgroundColor: '#ffffff',
+        onclone: doc => {
+          _h2cOnClone(doc);
+          try {
+            const c = doc.querySelector('[data-pdf-tbl]');
+            if (!c) return;
+            const base = c.getBoundingClientRect();
+            const tbl = c.tagName === 'TABLE' ? c : c.querySelector('table');
+            const rel = r => ({ top: r.top - base.top, bottom: r.bottom - base.top });
+            geo = {
+              width: base.width,
+              head: tbl && tbl.tHead ? rel(tbl.tHead.getBoundingClientRect()) : null,
+              rows: tbl ? Array.from(tbl.tBodies).flatMap(tb => Array.from(tb.rows)).map(r => rel(r.getBoundingClientRect())) : []
+            };
+          } catch (e) { geo = null; }
+        }
+      });
+      el.removeAttribute('data-pdf-tbl');
+
+      const k = geo && geo.width ? canvasT.width / geo.width : 1.5;
+      const px = v => Math.round(v * k);
+      const rows = geo ? geo.rows.map(r => ({ top: px(r.top), bottom: px(r.bottom) })) : [];
+      const head = geo && geo.head ? { top: px(geo.head.top), bottom: px(geo.head.bottom) } : null;
+      const pxMm = imgWidth / canvasT.width;
+      const topOfPage = margin + headerHeight + 5;
+      const availMm = () => pageHeight - footerHeight - margin - yPosition;
+      const prefixH = prefix.reduce((a, p) => a + p.h + 1, 0);
+      const placePrefix = () => prefix.forEach(p => {
+        pdf.addImage(p.data, 'JPEG', margin, yPosition, imgWidth, p.h);
+        yPosition += p.h + 1;
+      });
+      const slice = (a, b) => {
+        if (b <= a) return;
+        const sl = document.createElement('canvas');
+        sl.width = canvasT.width; sl.height = b - a;
+        sl.getContext('2d').drawImage(canvasT, 0, a, canvasT.width, b - a, 0, 0, canvasT.width, b - a);
+        const h = (b - a) * pxMm;
+        pdf.addImage(sl.toDataURL('image/jpeg', 0.82), 'JPEG', margin, yPosition, imgWidth, h);
+        yPosition += h;
+      };
+
+      // Tient sur une page : placé d'un seul tenant (saut de page si besoin)
+      const totalMm = canvasT.height * pxMm + prefixH;
+      if (totalMm <= fullPageH) {
+        if (availMm() < totalMm) doPageBreak();
+        placePrefix();
+        slice(0, canvasT.height);
+        yPosition += 2;
+        return;
+      }
+
+      let srcY = 0, first = true;
+      while (srcY < canvasT.height) {
+        const headPx = (!first && head) ? head.bottom - head.top : 0;
+        const availPx = Math.floor((availMm() - (first ? prefixH : 0)) / pxMm) - headPx;
+        let endY = canvasT.height;
+        if (canvasT.height - srcY > availPx) {
+          endY = srcY;
+          for (const r of rows) if (r.bottom > srcY && r.bottom <= srcY + availPx) endY = r.bottom;
+          // Au moins l'en-tête + une ligne sur le premier morceau
+          const minEnd = first && rows.length ? rows[0].bottom : srcY + 1;
+          if (endY < minEnd) {
+            if (yPosition > topOfPage + 1) { doPageBreak(); continue; }
+            endY = Math.min(canvasT.height, srcY + Math.max(availPx, 1)); // ligne plus haute qu'une page
+          }
+        }
+        if (first) placePrefix();
+        if (headPx) slice(head.top, head.bottom);
+        slice(srcY, endY);
+        srcY = endY;
+        first = false;
+        if (srcY < canvasT.height) doPageBreak();
+      }
+      yPosition += 2;
+    }
+
     if (canvas && imgHeight <= fullPageH) {
       // Hauteur réelle connue : saut propre si besoin, puis placement direct
       const availMm = pageHeight - footerHeight - margin - yPosition;
@@ -6691,6 +6797,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
         // Retourne des groupes de blocs ; à chaque niveau, un petit premier
         // enfant (titre d'encadré, en-tête de section) est gardé avec le bloc
         // qui le suit pour ne jamais se retrouver seul en bas de page.
+        const tableBlocks = new Set();
         const keepHeaderWithNext = (els, groups) => {
           if (groups.length >= 2 && groups[0].length === 1 && groups[0][0] === els[0]
               && (els[0].scrollHeight || 0) < 80) {
@@ -6702,6 +6809,14 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
         async function flattenForPDF(el) {
           const elH = el.scrollHeight * (imgWidth / (el.scrollWidth || 1));
           if (elH <= fullPageH) return [[el]]; // tient sur une page → bloc unitaire
+          // Bloc contenant un seul tableau (titre + tableau, sans graphique) :
+          // capturé d'un seul tenant puis découpé entre deux lignes, avec
+          // l'en-tête du tableau répété en haut de chaque page (placeTableBlock).
+          const nbTables = el.tagName === 'TABLE' ? 1 : el.querySelectorAll('table').length;
+          if (nbTables === 1 && !el.querySelector('canvas')) {
+            tableBlocks.add(el);
+            return [[el]];
+          }
           const subKids = Array.from(el.children).filter(c =>
             c.style.display !== 'none' && c.scrollHeight > 5
           );
@@ -6716,6 +6831,24 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
         groups = keepHeaderWithNext(kids, groups);
 
         for (const group of groups) {
+          const tblIdx = group.findIndex(e => tableBlocks.has(e));
+          if (tblIdx !== -1) {
+            // Titres éventuels gardés avec le premier morceau du tableau
+            const prefix = [];
+            for (const el of group.slice(0, tblIdx)) {
+              const c1 = await html2canvas(el, { scale:1.5, useCORS:true, logging:false, backgroundColor:'#ffffff', onclone:_h2cOnClone });
+              prefix.push({ h: c1.height * (imgWidth / c1.width), data: c1.toDataURL('image/jpeg', 0.82) });
+            }
+            await placeTableBlock(group[tblIdx], prefix);
+            for (const el of group.slice(tblIdx + 1)) {
+              const c3 = await html2canvas(el, { scale:1.5, useCORS:true, logging:false, backgroundColor:'#ffffff', onclone:_h2cOnClone });
+              const h3 = c3.height * (imgWidth / c3.width);
+              if (h3 <= fullPageH && pageHeight - footerHeight - margin - yPosition < h3) doPageBreak();
+              pdf.addImage(c3.toDataURL('image/jpeg', 0.82), 'JPEG', margin, yPosition, imgWidth, h3);
+              yPosition += h3 + 1;
+            }
+            continue;
+          }
           const captured = [];
           for (const el of group) {
             const c2 = await html2canvas(el, { scale:1.5, useCORS:true, logging:false, backgroundColor:'#ffffff', onclone:_h2cOnClone });
@@ -7087,8 +7220,12 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
     const fullPageH   = pageHeight - footerHeight - margin - (margin + headerHeight + 5);
     const availMm     = pageHeight - footerHeight - margin - yPosition;
 
+    // Immobilier : toujours en haut d'une nouvelle page
+    if (section.id === 'section-immobilier' && yPosition > margin + headerHeight + 8) {
+      _pdfCtx.addPage();
+    }
     // Saut préventif si la section tient sur une page entière mais pas dans l'espace restant
-    if (estimatedH > 10 && estimatedH <= fullPageH && availMm < estimatedH) {
+    else if (estimatedH > 10 && estimatedH <= fullPageH && availMm < estimatedH) {
       _pdfCtx.addPage();
     }
 
