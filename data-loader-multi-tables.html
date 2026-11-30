@@ -585,7 +585,14 @@ document.getElementById('target-table').onchange = async (e) => {
     // combinaisons _local + _central depuis le chantier BOP) — sans ce filtre,
     // l'auto-mapping peut s'y raccrocher si le fichier source porte encore
     // l'ancien nom de colonne (ex. "Conso_AE_vehicules"), et l'import plante.
-    const excluded = new Set(['id', 'manualSort', ...(config.formulaColumns || [])]);
+    // En complément de la liste codée en dur, on lit les métadonnées Grist
+    // pour repérer TOUTES les colonnes formule réelles de la table (si une
+    // colonne dot_* est devenue une formule, elle sera signalée au mapping au
+    // lieu de faire échouer l'écriture).
+    const detectedFormulas = await detectFormulaColumns(tableName);
+    G.formulaColumns = [...new Set([...(config.formulaColumns || []), ...detectedFormulas])];
+    if (detectedFormulas.length) console.log(`ℹ Colonnes formule détectées dans ${tableName}:`, detectedFormulas);
+    const excluded = new Set(['id', 'manualSort', ...G.formulaColumns]);
     const realColumns = Object.keys(data).filter(col => !excluded.has(col));
     G.targetColumns = realColumns;
     
@@ -601,6 +608,28 @@ document.getElementById('target-table').onchange = async (e) => {
     setStatus('Erreur chargement table : ' + err.message, 'error');
   }
 };
+
+// Colonnes formule (non écrivables) d'une table, d'après les métadonnées Grist.
+// Une colonne vide "isFormula" sans formule reste écrivable : on ne l'exclut pas.
+async function detectFormulaColumns(tableName) {
+  try {
+    const tables = await grist.docApi.fetchTable('_grist_Tables');
+    const tIdx = tables.tableId.indexOf(tableName);
+    if (tIdx < 0) return [];
+    const tableRef = tables.id[tIdx];
+    const cols = await grist.docApi.fetchTable('_grist_Tables_column');
+    const out = [];
+    cols.id.forEach((_, i) => {
+      if (cols.parentId[i] === tableRef && cols.isFormula[i] && String(cols.formula[i] || '').trim() !== '') {
+        out.push(cols.colId[i]);
+      }
+    });
+    return out;
+  } catch (err) {
+    console.warn('Métadonnées Grist inaccessibles, liste formulaColumns de la config utilisée seule :', err);
+    return [];
+  }
+}
 
 // Upload fichier
 const dropzone = document.getElementById('dropzone');
@@ -649,14 +678,19 @@ function handleFile(file) {
       const wb = XLSX.read(e.target.result, { type: 'binary' });
       const ws = wb.Sheets[wb.SheetNames[0]];
       
-      // FORCER la lecture de TOUTES les colonnes, même vides
-      const data = XLSX.utils.sheet_to_json(ws, {
-        defval: '',
-        raw: false,
-        blankrows: false
-      });
+      // FORCER la lecture de TOUTES les colonnes, même vides.
+      // Deux lectures :
+      //  - raw:true  → valeurs brutes (les nombres restent des nombres). C'est
+      //    INDISPENSABLE pour les montants : avec raw:false, SheetJS renvoie le
+      //    texte formaté au format US ("1,234,567") dès que la cellule a un
+      //    format avec séparateur de milliers, et le nettoyage le transformait
+      //    en 1.234 (dotations divisées par 1000 ou par 1 000 000).
+      //  - raw:false → texte affiché, conservé uniquement pour les codes
+      //    (HIE avec zéros en tête, etc.).
+      const data = XLSX.utils.sheet_to_json(ws, { defval: '', raw: true,  blankrows: false });
+      const text = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false, blankrows: false });
 
-      processData(data);
+      processData(data, text);
     };
     reader.readAsBinaryString(file);
   } else {
@@ -664,13 +698,14 @@ function handleFile(file) {
   }
 }
 
-function processData(rows) {
+function processData(rows, textRows) {
   if (!rows || rows.length === 0) {
     setStatus('Fichier vide', 'error');
     return;
   }
-  
+
   G.rawRows = rows;
+  G.textRows = textRows || rows;
   G.sourceColumns = Object.keys(rows[0]);
   
   showMapping();
@@ -716,9 +751,11 @@ function showMapping() {
       select.appendChild(opt);
     });
     
-    // Auto-mapping simple
-    const autoTarget = autoMapping[srcCol] || srcCol;
-    if (G.targetColumns.includes(autoTarget)) {
+    // Auto-mapping : correspondance exacte d'abord, puis tolérante
+    // (casse, accents, espaces, tirets/underscores, espaces parasites en fin
+    // d'en-tête Excel). Ex. "Dot_AE_Vehicules " → dot_AE_vehicules.
+    const autoTarget = resolveAutoTarget(srcCol, autoMapping);
+    if (autoTarget) {
       select.value = autoTarget;
       G.mapping[srcCol] = autoTarget;
     } else {
@@ -736,7 +773,70 @@ function showMapping() {
   });
   
   document.getElementById('mapping-section').classList.add('visible');
-  setStatus(`${G.sourceColumns.length} colonnes détectées dans votre fichier`, 'info');
+
+  // Diagnostic : colonnes attendues (config) qui ne reçoivent aucune colonne
+  // du fichier. Date_Import est injectée automatiquement, on l'ignore.
+  const mappedTargets = new Set(Object.values(G.mapping));
+  const autoInjected = new Set(['Date_Import', 'Date_Import_2026']);
+  const unmapped = config.columns.filter(c =>
+    !autoInjected.has(c) && G.targetColumns.includes(c) && !mappedTargets.has(c));
+  const formulaHits = G.sourceColumns.filter(c =>
+    (G.formulaColumns || []).some(f => normalizeText(f) === normalizeText(c)));
+
+  let msg = `${G.sourceColumns.length} colonnes détectées dans votre fichier`;
+  if (unmapped.length) msg += ` — non alimentées : ${unmapped.join(', ')}`;
+  if (formulaHits.length) msg += ` — ignorées car colonnes formule dans Grist : ${formulaHits.join(', ')}`;
+  setStatus(msg, (unmapped.length || formulaHits.length) ? 'error' : 'info');
+  if (unmapped.length) console.warn('⚠ Colonnes cibles non mappées :', unmapped);
+}
+
+// Cherche la colonne cible pour un en-tête source : mapping explicite de la
+// config, puis nom identique, puis comparaison normalisée.
+function resolveAutoTarget(srcCol, autoMapping) {
+  const cols = G.targetColumns;
+  const trimmed = String(srcCol).trim();
+  const explicit = autoMapping[srcCol] ?? autoMapping[trimmed];
+  if (explicit === '[Ignorer]') return null;
+  if (explicit && cols.includes(explicit)) return explicit;
+  if (cols.includes(trimmed)) return trimmed;
+
+  const n = normalizeText(trimmed);
+  // mapping explicite, comparé en normalisé
+  for (const [k, v] of Object.entries(autoMapping)) {
+    if (normalizeText(k) === n) {
+      if (v === '[Ignorer]') return null;
+      if (cols.includes(v)) return v;
+    }
+  }
+  return cols.find(c => normalizeText(c) === n) || null;
+}
+
+// Conversion robuste d'un texte en nombre (formats FR et US) :
+// "1 234 567,89 €", "1,234,567.89", "1.234.567,89", "1234,5", "12%"…
+function parseNumberLoose(value) {
+  let s = String(value).trim();
+  if (s === '') return null;
+  s = s.replace(/[€\s  ]/g, '');
+  const neg = /^\(.*\)$/.test(s);           // (1 234) = négatif comptable
+  if (neg) s = s.slice(1, -1);
+  if (!/^[-+]?[\d.,]+%?$/.test(s)) return NaN;
+  const pct = s.endsWith('%');
+  if (pct) s = s.slice(0, -1);
+  const lastComma = s.lastIndexOf(','), lastDot = s.lastIndexOf('.');
+  if (lastComma > -1 && lastDot > -1) {
+    // le dernier séparateur rencontré est le séparateur décimal
+    if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(/,/g, '');
+  } else if (lastComma > -1) {
+    // virgules seules : plusieurs = milliers, une seule = décimale (usage FR)
+    s = (s.split(',').length > 2) ? s.replace(/,/g, '') : s.replace(',', '.');
+  } else if (lastDot > -1 && s.split('.').length > 2) {
+    s = s.replace(/\./g, '');               // 1.234.567 = milliers
+  }
+  let num = parseFloat(s);
+  if (isNaN(num)) return NaN;
+  if (pct) num = num / 100;
+  return neg ? -num : num;
 }
 
 // Preview
@@ -807,11 +907,14 @@ function generatePreview() {
       if (targetCol === '[Ignorer]') return;
       
       let value = row[srcCol];
-      
+      const textValue = (G.textRows && G.textRows[idx]) ? G.textRows[idx][srcCol] : value;
+
       if (targetCol === 'Structure' && config.needsStructure) {
-        // Résolution HIE direct
-        const sourceSI = String(value || '').trim();
-        const structId = hieToId[sourceSI];
+        // Résolution HIE : texte affiché d'abord (conserve les zéros en tête),
+        // puis valeur brute
+        const sourceSI = String(textValue ?? '').trim();
+        const sourceRaw = String(value ?? '').trim();
+        const structId = hieToId[sourceSI] || hieToId[sourceRaw];
         if (!structId) {
           previewRow._error = `HIE "${sourceSI}" non trouvé dans Structures`;
           previewRow._status = 'error';
@@ -821,7 +924,7 @@ function generatePreview() {
       } else {
         // Nettoyage valeur
         const isDateField = (config.dateFields || []).includes(targetCol);
-        if (value === null || value === '') {
+        if (value === null || value === undefined || value === '') {
           previewRow[targetCol] = (targetCol === 'Mois') ? null : null;
         } else if (isDateField) {
           // Grist type Date attend une string ISO YYYY-MM-DD
@@ -853,9 +956,8 @@ function generatePreview() {
             previewRow[targetCol] = null;
           }
         } else if (typeof value === 'string') {
-          const cleaned = value.replace(/[€\s]/g, '').replace(',', '.');
-          const num = parseFloat(cleaned);
-          previewRow[targetCol] = isNaN(num) ? value : num;
+          const num = parseNumberLoose(value);
+          previewRow[targetCol] = (num === null) ? null : (isNaN(num) ? value : num);
         } else {
           previewRow[targetCol] = value;
         }
@@ -1033,6 +1135,7 @@ function resetUI() {
   document.getElementById('mapping-section').classList.remove('visible');
   document.getElementById('preview-section').classList.remove('visible');
   G.rawRows = [];
+  G.textRows = [];
   G.previewRows = [];
   G.mapping = {};
   fileinput.value = '';
