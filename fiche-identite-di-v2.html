@@ -1257,16 +1257,17 @@
     .sa4-bud-s { font-size:9px; color:var(--gris2); line-height:1.35; }
     .sa4-resume { font-size:10.5px; color:var(--gris2); margin:-2px 0 6px; }
     .sa4-table { width:100%; border-collapse:collapse; }
-    .sa4-table th { font-size:9px; text-transform:uppercase; letter-spacing:.3px; color:var(--gris2); font-weight:700; text-align:left; padding:5px 6px; background:var(--rep-pale); }
+    .sa4-table th { white-space:nowrap; font-size:9px; text-transform:uppercase; letter-spacing:.3px; color:var(--gris2); font-weight:700; text-align:left; padding:5px 6px; background:var(--rep-pale); }
     .sa4-table th.num, .sa4-table td.num { text-align:right; }
     .sa4-table tr.sa4-rub td { background:var(--gris4); color:var(--rep); font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; padding:3px 6px; }
     .sa4-table tr.sa4-sous td:first-child { padding-left:20px; }
     .sa4-table tr.sa4-sous .sa4-ind { font-weight:400; color:var(--gris2); }
-    .sa4-table td { padding:2px 6px; border-bottom:1px solid var(--gris4); vertical-align:middle; font-size:10px; line-height:1.3; }
+    .sa4-table td { padding:1px 6px; border-bottom:1px solid var(--gris4); vertical-align:middle; font-size:10px; line-height:1.3; }
     .sa4-table td.num { white-space:nowrap; }
     .sa4-table td.strong { font-weight:700; color:var(--rep); white-space:nowrap; }
     .sa4-ind { font-weight:600; }
     .sa4-ind-s { font-size:8.5px; color:var(--gris3); font-weight:400; }
+    .sa4-def { font-size:8px; color:var(--gris3); line-height:1.2; }
     .sa4-com-dot { color:var(--orange); font-size:9px; }
     .sa4-badge { display:inline-block; min-width:44px; text-align:center; padding:2px 6px; border-radius:9px; font-weight:700; font-size:10px; white-space:nowrap; }
     .sa4-badge.up-bad { background:#FDE2E2; color:var(--rouge); }
@@ -1290,7 +1291,7 @@
     .sa4-fs-t { font-size:10px; font-weight:700; margin:2px 0 3px; }
     .sa4-fs-t.up { color:var(--rouge); } .sa4-fs-t.down { color:var(--vert); }
     #sa4-faits ul, #sa4-com-couts ul { margin:0 0 6px 16px; padding:0; }
-    #sa4-faits li, #sa4-com-couts li { margin:2px 0; font-size:10.5px; }
+    #sa4-faits li, #sa4-com-couts li { margin:1px 0; font-size:10px; }
     
     .sa4-notes b { color:var(--gris2); }
     .sa4-notes { margin-top:auto; border-top:1px solid var(--bord); padding-top:6px; font-size:8.5px; color:var(--gris3); line-height:1.45; }
@@ -1401,7 +1402,7 @@
         </div>
 
         <div>
-          <div class="sa4-h">Chiffres clés</div>
+          <div class="sa4-h" id="sa4-kpis-titre">Chiffres clés</div>
           <div class="sa4-kpis" id="sa4-kpis"></div>
         </div>
 
@@ -1436,8 +1437,8 @@
             <span><span class="sa4-dot"></span>autres structures du même type</span>
             <span><span class="sa4-nat"></span>moyenne nationale</span>
             <span><span class="sa4-com-dot">●</span>explication saisie</span>
-            <span id="sa4-rang-note"></span>
           </div>
+          <div class="sa4-legend" id="sa4-rang-note"></div>
         </div>
 
         <div>

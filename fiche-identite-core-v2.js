@@ -5436,31 +5436,31 @@ const SYNTHESE_IC_GROUPES = [
 // transport/hebergement/repas_agent : colonnes Grist à créer
 // (Consolidation_Structure.*_Par_Agent et Consolidation.Moy_*_Par_Agent).
 const SYNTHESE_IC_INDICATEURS = [
-  { key: 'fonct_agent_4ans', rubrique: 'Fonctionnement', label: 'Fonctionnement maîtrisable / agent', periode: 'lissé 4 ans',
+  { key: 'fonct_agent_4ans', rubrique: 'Fonctionnement', label: 'Fonctionnement maîtrisable / agent', def: a => `CP maîtrisables / ETPT — moyenne ${a - 3}-${a}`,
     src: 'fonct', col: 'Fonct_agent_4ans', moyCol: 'Moy_Fonct_Par_Agent_4ans', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'it_agent_4ans', rubrique: 'Fonctionnement', label: 'Bureautique / agent', periode: 'lissé 4 ans',
+  { key: 'it_agent_4ans', rubrique: 'Fonctionnement', label: 'Bureautique / agent', def: a => `dépense bureautique (CP) / ETPT — moyenne ${a - 3}-${a}`,
     src: 'cs', col: 'IT_Par_Agent_Lisse', moyCol: 'Moy_Budget_IT_Moyen_Par_Agent_4ans', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'frais_agent', rubrique: 'Frais de mission', label: 'Frais de mission / agent', periode: 'N',
+  { key: 'frais_agent', rubrique: 'Frais de mission', label: 'Frais de mission / agent', def: a => `frais de déplacement / ETPT — année ${a} (non lissé)`,
     src: 'cs', col: 'Frais_Mission_Par_Agent', moyCol: 'Moyenne_Frais_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'formation_agent', rubrique: 'Frais de mission', sous: true, label: 'formation', periode: 'N',
+  { key: 'formation_agent', rubrique: 'Frais de mission', sous: true, label: 'formation',
     src: 'cs', col: 'Formation_Par_Agent', moyCol: 'Moy_Formation_Par_Agent', unite: '€', dec: 0, sens: 'neutre' },
-  { key: 'autres_missions_agent', rubrique: 'Frais de mission', sous: true, label: 'autres missions', periode: 'N',
+  { key: 'autres_missions_agent', rubrique: 'Frais de mission', sous: true, label: 'autres missions',
     src: 'cs', col: 'Autres_Par_Agent', moyCol: 'Moy_Autres_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'transport_agent', rubrique: 'Frais de mission', sous: true, label: 'transport', periode: 'N',
+  { key: 'transport_agent', rubrique: 'Frais de mission', sous: true, label: 'transport',
     src: 'cs', col: 'Transport_Par_Agent', moyCol: 'Moy_Transport_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'hebergement_agent', rubrique: 'Frais de mission', sous: true, label: 'hébergement', periode: 'N',
+  { key: 'hebergement_agent', rubrique: 'Frais de mission', sous: true, label: 'hébergement',
     src: 'cs', col: 'Hebergement_Par_Agent', moyCol: 'Moy_Hebergement_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'repas_agent', rubrique: 'Frais de mission', sous: true, label: 'repas', periode: 'N',
+  { key: 'repas_agent', rubrique: 'Frais de mission', sous: true, label: 'repas',
     src: 'cs', col: 'Repas_Par_Agent', moyCol: 'Moy_Repas_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'cout_vehicule', rubrique: 'Parc automobile', label: 'Coût de fonctionnement / véhicule', periode: 'N',
+  { key: 'cout_vehicule', rubrique: 'Parc automobile', label: 'Coût de fonctionnement / véhicule', def: a => `fonctionnement du parc (CP, hors investissement) / véhicule — ${a}`,
     src: 'cs', col: 'Cout_Fonctionnement_Par_Vehicule', moyCol: 'Moy_Cout_Fonctionnement_Par_Vehicule', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'vetuste', rubrique: 'Parc automobile', label: 'Taux de vétusté du parc automobile', periode: 'N',
+  { key: 'vetuste', rubrique: 'Parc automobile', label: 'Taux de vétusté du parc automobile', def: a => `véhicules vétustes / total des véhicules — année ${a}`,
     src: 'cs', col: 'Taux_Vetuste', moyCol: 'Taux_Vetuste_Moyen', unite: '%', dec: 1, sens: 'bas', ecartPts: true },
-  { key: 'veh_su', rubrique: 'Parc automobile', label: 'Véhicules / agent SU', periode: 'N',
+  { key: 'veh_su', rubrique: 'Parc automobile', label: 'Véhicules / agent SU', def: a => `nombre de véhicules / ETPT de la surveillance — année ${a}`,
     src: 'cs', col: 'Ratio_Vehicule_SU', moyCol: 'Moy_Ratio_Vehicule_SU', unite: '', dec: 3, sens: 'neutre' },
-  { key: 'cout_m2_energie', rubrique: 'Immobilier', label: 'Coût énergie / m²', periode: 'N',
+  { key: 'cout_m2_energie', rubrique: 'Immobilier', label: 'Coût énergie / m²', def: a => `électricité + gaz + eau / m² SUB, tous sites — année ${a}`,
     src: 'cs', col: 'Cout_Surfacique', moyCol: 'Moy_Cout_Surfacique', unite: '€/m²', dec: 1, sens: 'bas' },
-  { key: 'm2_resident', rubrique: 'Immobilier', label: 'Surface / résident', periode: 'N',
+  { key: 'm2_resident', rubrique: 'Immobilier', label: 'Surface / résident', def: () => 'm² SUB de bureaux / résident — inventaire immobilier actuel',
     src: 'cs', col: 'Ratio_Occupation', moyCol: 'Moy_Ratio_Occupation', unite: 'm²/rés.', dec: 1, sens: 'bas' },
 ];
 
@@ -5469,6 +5469,7 @@ const SYNTHESE_IC_INDICATEURS = [
 const SYNTHESE_IC_LIBELLES = {
   ms_agent: 'Masse salariale / agent',
   frais_agent: 'Frais de mission / agent',
+  frais_agent_4ans: 'Frais de mission / agent (moyenne 4 ans)',
   formation_agent: 'Déplacements formation / agent',
   autres_missions_agent: 'Autres missions / agent',
   transport_agent: 'Transport / agent',
@@ -5487,6 +5488,13 @@ const SYNTHESE_IC_LIBELLES = {
   vetuste: 'Taux de vétusté du parc automobile',
 };
 
+/** Libellé lisible pour une clé inconnue (ex. 'xxx_agent_4ans' → 'Xxx / agent (moyenne 4 ans)'). */
+function _synLibelleCle(key) {
+  let t = key.replace(/_4ans$/, '').replace(/_agent$/, ' / agent').replace(/_/g, ' ');
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return /_4ans$/.test(key) ? `${t} (moyenne 4 ans)` : t;
+}
+
 /** Tous les commentaires de coûts de la structure pour l'année (Section 'Cout_*'). */
 function getSyntheseCommentairesCouts(structureId, annee) {
   const c = FICHE_STATE.data.commentaires;
@@ -5499,7 +5507,7 @@ function getSyntheseCommentairesCouts(structureId, annee) {
     const txt = (c.Commentaire?.[i] || '').trim();
     if (!txt) continue;
     const key = sec.slice(SYNTHESE_IC_SECTION_PREFIX.length);
-    out.push({ key, label: SYNTHESE_IC_LIBELLES[key] || key, texte: txt });
+    out.push({ key, label: SYNTHESE_IC_LIBELLES[key] || _synLibelleCle(key), texte: txt });
   }
   const rang = k => { const r = ordre.indexOf(k); return r === -1 ? 999 : r; };
   return out.sort((x, y) => rang(x.key) - rang(y.key));
@@ -5612,9 +5620,9 @@ function getSyntheseCouts(structureId, annee) {
     const val = getSyntheseValeur(ind, structureId, annee);
     const moyNat = getSyntheseMoyenne(ind, 'National', annee);
     const moyGroupe = groupe ? getSyntheseMoyenne(ind, groupe.perimetre, annee) : null;
-    // Rang 1 = valeur la plus élevée (convention du widget)
+    // Rang 1 = valeur la plus faible (la moins coûteuse) au sein du groupe
     const vals = pairs.map(id => ({ id, v: getSyntheseValeur(ind, id, annee) }))
-      .filter(x => x.v != null).sort((a, b) => b.v - a.v);
+      .filter(x => x.v != null).sort((a, b) => a.v - b.v);
     const r = vals.findIndex(x => x.id === structureId);
     const n = vals.length;
     return {
@@ -5770,6 +5778,7 @@ function refreshSyntheseA4(structureId, annee) {
   q('#sa4-nom').textContent = s.nom || '—';
   q('#sa4-sous-titre').textContent = `${s.sigle || ''} · ${s.type === 'Siège' ? 'DG' : s.type}`;
   q('#sa4-annee').textContent = `Données ${annee}`;
+  q('#sa4-kpis-titre').textContent = `Chiffres clés ${annee}`;
 
   const evol = k.etptEvol == null ? '' : `${k.etptEvol >= 0 ? '+' : '−'}${Math.abs(k.etptEvol * 100).toFixed(1).replace('.', ',')} % vs ${annee - 1}`;
   const f2 = v => formatNumber(v, v < 1 ? 3 : 2);
@@ -5808,9 +5817,9 @@ function refreshSyntheseA4(structureId, annee) {
     const entete = r.ind.rubrique !== rubCourante
       ? `<tr class="sa4-rub"><td colspan="7">${r.ind.rubrique}</td></tr>` : '';
     rubCourante = r.ind.rubrique;
-    const periode = r.ind.periode === 'N' ? '' : r.ind.periode;
+    const def = r.ind.def ? r.ind.def(annee) : '';
     return `${entete}<tr class="${r.ind.sous ? 'sa4-sous' : ''}">
-      <td><span class="sa4-ind">${r.ind.sous ? 'dont ' : ''}${r.ind.label}</span>${periode ? ` <span class="sa4-ind-s">${periode}</span>` : ''}${r.commentaire ? ' <span class="sa4-com-dot" title="Explication saisie">●</span>' : ''}</td>
+      <td><span class="sa4-ind">${r.ind.sous ? 'dont ' : ''}${r.ind.label}</span>${r.commentaire ? ' <span class="sa4-com-dot" title="Explication saisie">●</span>' : ''}${def ? `<div class="sa4-def">${def}</div>` : ''}</td>
       <td class="num strong">${_synFormat(r.val, r.ind)}</td>
       <td class="num">${r.moyGroupe != null ? _synFormat(r.moyGroupe, r.ind) : '—'}${r.ecartGroupe != null ? ` <span class="sa4-ec ${cG}">${_synFormatEcart(r.ecartGroupe, r.ind)}</span>` : ''}</td>
       <td class="num">${r.moyNat != null ? _synFormat(r.moyNat, r.ind) : '—'}</td>
@@ -5820,8 +5829,8 @@ function refreshSyntheseA4(structureId, annee) {
     </tr>`;
   }).join('');
   q('#sa4-rang-note').textContent = groupe
-    ? `rang 1 = valeur la plus élevée des ${getSynthesePairs(groupe).length} ${groupe.label}`
-    : 'Pas de groupe de classement pour cette structure.';
+    ? `Rang et positionnement : au sein des ${getSynthesePairs(groupe).length} ${groupe.label} · rang 1 = la moins coûteuse · à gauche = valeur la plus faible`
+    : 'Pas de groupe de comparaison pour cette structure.';
 
   q('#sa4-faits').innerHTML = _synFaitsSaillants(couts);
 
