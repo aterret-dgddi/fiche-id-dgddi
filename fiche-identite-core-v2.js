@@ -5432,24 +5432,79 @@ const SYNTHESE_IC_GROUPES = [
   { key: 'SCN',  label: 'SCN',          types: ['SCN'],                        perimetre: 'SCN' },
 ];
 
+// rubrique : regroupement visuel dans le tableau ; sous : ligne « dont ».
+// transport/hebergement/repas_agent : colonnes Grist à créer
+// (Consolidation_Structure.*_Par_Agent et Consolidation.Moy_*_Par_Agent).
 const SYNTHESE_IC_INDICATEURS = [
-  { key: 'ms_agent', label: 'Masse salariale / agent', periode: 'N',
-    src: 'cs', col: 'MS_Par_Agent', moyCol: 'Moyenne_MS_Par_Agent', unite: '€', dec: 0, sens: 'neutre' },
-  { key: 'fonct_agent_4ans', label: 'Fonctionnement maîtrisable / agent', periode: 'lissé 2022-2025',
+  { key: 'fonct_agent_4ans', rubrique: 'Fonctionnement', label: 'Fonctionnement maîtrisable / agent', periode: 'lissé 4 ans',
     src: 'fonct', col: 'Fonct_agent_4ans', moyCol: 'Moy_Fonct_Par_Agent_4ans', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'frais_agent', label: 'Frais de mission / agent', periode: 'N',
-    src: 'cs', col: 'Frais_Mission_Par_Agent', moyCol: 'Moyenne_Frais_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'it_agent_4ans', label: 'Bureautique / agent', periode: 'lissé 4 ans',
+  { key: 'it_agent_4ans', rubrique: 'Fonctionnement', label: 'Bureautique / agent', periode: 'lissé 4 ans',
     src: 'cs', col: 'IT_Par_Agent_Lisse', moyCol: 'Moy_Budget_IT_Moyen_Par_Agent_4ans', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'cout_vehicule', label: 'Coût de fonctionnement / véhicule', periode: 'N',
+  { key: 'frais_agent', rubrique: 'Frais de mission', label: 'Frais de mission / agent', periode: 'N',
+    src: 'cs', col: 'Frais_Mission_Par_Agent', moyCol: 'Moyenne_Frais_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'formation_agent', rubrique: 'Frais de mission', sous: true, label: 'formation', periode: 'N',
+    src: 'cs', col: 'Formation_Par_Agent', moyCol: 'Moy_Formation_Par_Agent', unite: '€', dec: 0, sens: 'neutre' },
+  { key: 'autres_missions_agent', rubrique: 'Frais de mission', sous: true, label: 'autres missions', periode: 'N',
+    src: 'cs', col: 'Autres_Par_Agent', moyCol: 'Moy_Autres_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'transport_agent', rubrique: 'Frais de mission', sous: true, label: 'transport', periode: 'N',
+    src: 'cs', col: 'Transport_Par_Agent', moyCol: 'Moy_Transport_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'hebergement_agent', rubrique: 'Frais de mission', sous: true, label: 'hébergement', periode: 'N',
+    src: 'cs', col: 'Hebergement_Par_Agent', moyCol: 'Moy_Hebergement_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'repas_agent', rubrique: 'Frais de mission', sous: true, label: 'repas', periode: 'N',
+    src: 'cs', col: 'Repas_Par_Agent', moyCol: 'Moy_Repas_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'cout_vehicule', rubrique: 'Parc automobile', label: 'Coût de fonctionnement / véhicule', periode: 'N',
     src: 'cs', col: 'Cout_Fonctionnement_Par_Vehicule', moyCol: 'Moy_Cout_Fonctionnement_Par_Vehicule', unite: '€', dec: 0, sens: 'bas' },
-  { key: 'cout_m2_energie', label: 'Coût énergie / m²', periode: 'N',
-    src: 'cs', col: 'Cout_Surfacique', moyCol: 'Moy_Cout_Surfacique', unite: '€/m²', dec: 1, sens: 'bas' },
-  { key: 'm2_resident', label: 'Surface / résident', periode: 'N',
-    src: 'cs', col: 'Ratio_Occupation', moyCol: 'Moy_Ratio_Occupation', unite: 'm²/rés.', dec: 1, sens: 'bas' },
-  { key: 'vetuste', label: 'Taux de vétusté du parc', periode: 'N',
+  { key: 'vetuste', rubrique: 'Parc automobile', label: 'Taux de vétusté du parc automobile', periode: 'N',
     src: 'cs', col: 'Taux_Vetuste', moyCol: 'Taux_Vetuste_Moyen', unite: '%', dec: 1, sens: 'bas', ecartPts: true },
+  { key: 'veh_su', rubrique: 'Parc automobile', label: 'Véhicules / agent SU', periode: 'N',
+    src: 'cs', col: 'Ratio_Vehicule_SU', moyCol: 'Moy_Ratio_Vehicule_SU', unite: '', dec: 3, sens: 'neutre' },
+  { key: 'cout_m2_energie', rubrique: 'Immobilier', label: 'Coût énergie / m²', periode: 'N',
+    src: 'cs', col: 'Cout_Surfacique', moyCol: 'Moy_Cout_Surfacique', unite: '€/m²', dec: 1, sens: 'bas' },
+  { key: 'm2_resident', rubrique: 'Immobilier', label: 'Surface / résident', periode: 'N',
+    src: 'cs', col: 'Ratio_Occupation', moyCol: 'Moy_Ratio_Occupation', unite: 'm²/rés.', dec: 1, sens: 'bas' },
 ];
+
+/** Libellés de tous les indicateurs commentables (Section 'Cout_<clé>'),
+ *  y compris ceux qui ne figurent pas dans le tableau de la synthèse. */
+const SYNTHESE_IC_LIBELLES = {
+  ms_agent: 'Masse salariale / agent',
+  frais_agent: 'Frais de mission / agent',
+  formation_agent: 'Déplacements formation / agent',
+  autres_missions_agent: 'Autres missions / agent',
+  transport_agent: 'Transport / agent',
+  hebergement_agent: 'Hébergement / agent',
+  repas_agent: 'Repas / agent',
+  it_agent: 'Bureautique / agent (année)',
+  it_agent_4ans: 'Bureautique / agent (lissé 4 ans)',
+  fonct_agent: 'Fonctionnement maîtrisable / agent (année)',
+  fonct_agent_4ans: 'Fonctionnement maîtrisable / agent (lissé 4 ans)',
+  cout_vehicule: 'Coût de fonctionnement / véhicule',
+  cout_m2_energie: 'Coût énergie / m²',
+  m2_resident: 'Surface / résident',
+  veh_agent: 'Véhicules / agent',
+  veh_su: 'Véhicules / agent SU',
+  postes_agent: 'Postes informatiques / agent',
+  vetuste: 'Taux de vétusté du parc automobile',
+};
+
+/** Tous les commentaires de coûts de la structure pour l'année (Section 'Cout_*'). */
+function getSyntheseCommentairesCouts(structureId, annee) {
+  const c = FICHE_STATE.data.commentaires;
+  if (!c || !c.id) return [];
+  const ordre = Object.keys(SYNTHESE_IC_LIBELLES);
+  const out = [];
+  for (let i = 0; i < c.id.length; i++) {
+    const sec = c.Section?.[i] || '';
+    if (c.Structure[i] !== structureId || c.Annee[i] !== annee || !sec.startsWith(SYNTHESE_IC_SECTION_PREFIX)) continue;
+    const txt = (c.Commentaire?.[i] || '').trim();
+    if (!txt) continue;
+    const key = sec.slice(SYNTHESE_IC_SECTION_PREFIX.length);
+    out.push({ key, label: SYNTHESE_IC_LIBELLES[key] || key, texte: txt });
+  }
+  const rang = k => { const r = ordre.indexOf(k); return r === -1 ? 999 : r; };
+  return out.sort((x, y) => rang(x.key) - rang(y.key));
+}
+
 
 const SYNTHESE_IC_SECTION_PREFIX = 'Cout_';
 
@@ -5536,7 +5591,7 @@ function _synFormatEcart(e, ind) {
   const signe = e > 0 ? '+' : (e < 0 ? '−' : '');
   return ind.ecartPts
     ? `${signe}${Math.abs(e).toFixed(1).replace('.', ',')} pt`
-    : `${signe}${Math.abs(Math.round(e))} %`;
+    : (Math.round(e) === 0 ? '0 %' : `${signe}${Math.abs(Math.round(e))} %`);
 }
 
 function _synEsc(t) {
@@ -5678,13 +5733,12 @@ function _synPts(v, ref) {
 
 function _synBudgetBloc(titre, lignes, libPerim) {
   const ligne = x => x.taux == null ? `
-      <div class="sa4-bud-row"><span class="sa4-bud-lib">${x.lib}</span><span class="sa4-na">pas de dotation</span></div>` : `
+      <div class="sa4-bud-row"><span class="sa4-bud-lib">${x.lib}</span><span class="sa4-na">pas de notification</span></div>` : `
       <div class="sa4-bud-row">
         <span class="sa4-bud-lib">${x.lib}</span>
         <span class="sa4-bud-v">${_synPct(x.taux)}</span>
-        <span class="sa4-gauge"><span style="width:${Math.min(100, Math.max(0, x.taux * 100)).toFixed(1)}%;"></span>${x.nat != null ? `<i style="left:${Math.min(100, x.nat * 100).toFixed(1)}%;"></i>` : ''}</span>
-        <span class="sa4-bud-s"><b>${_synMontant(x.conso)}</b> consommés / ${_synMontant(x.dot)} notifiés</span>
-        <span class="sa4-bud-s">vs ${libPerim} <b>${_synPts(x.taux, x.per)}</b> · national <b>${_synPts(x.taux, x.nat)}</b></span>
+        <span class="sa4-bud-s"><b>${_synMontant(x.conso)}</b> consommés / ${_synMontant(x.dot)} notifiés<br>
+        vs ${libPerim} <b>${_synPts(x.taux, x.per)}</b> · national <b>${_synPts(x.taux, x.nat)}</b></span>
       </div>`;
   return `<div class="sa4-bud"><div class="sa4-bud-l">${titre}</div>${lignes.map(ligne).join('')}</div>`;
 }
@@ -5693,11 +5747,13 @@ function _synFaitsSaillants(couts) {
   const scored = couts.filter(r => r.ind.sens === 'bas' && r.ecartNat != null);
   const hauts = scored.filter(r => _synEcartClasse(r.ecartNat, r.ind) === 'up-bad').sort((a, b) => b.ecartNat - a.ecartNat).slice(0, 3);
   const bas = scored.filter(r => _synEcartClasse(r.ecartNat, r.ind) === 'down-good').sort((a, b) => a.ecartNat - b.ecartNat).slice(0, 2);
-  const li = r => `<li><b>${r.ind.label}</b> : ${_synFormat(r.val, r.ind)}, ${_synFormatEcart(r.ecartNat, r.ind)} vs national${r.rang ? ` (rang ${r.rang}/${r.total})` : ''}</li>`;
+  const lib = r => r.ind.sous ? `Frais de mission / agent — ${r.ind.label}` : r.ind.label;
+  const li = r => `<li><b>${lib(r)}</b> : ${_synFormat(r.val, r.ind)}, ${_synFormatEcart(r.ecartNat, r.ind)} vs national${r.rang ? ` (rang ${r.rang}/${r.total})` : ''}</li>`;
   let html = '';
-  if (hauts.length) html += `<div class="sa4-fs-t up">Plus coûteux que la moyenne nationale</div><ul>${hauts.map(li).join('')}</ul>`;
-  if (bas.length) html += `<div class="sa4-fs-t down">Moins coûteux que la moyenne nationale</div><ul>${bas.map(li).join('')}</ul>`;
-  return html || '<div class="sa4-na">Aucun écart significatif à la moyenne nationale.</div>';
+  if (!hauts.length && !bas.length) return '<div class="sa4-na">Aucun écart significatif à la moyenne nationale.</div>';
+  html += `<div><div class="sa4-fs-t up">Plus coûteux que la moyenne nationale</div>${hauts.length ? `<ul>${hauts.map(li).join('')}</ul>` : '<div class="sa4-na">—</div>'}</div>`;
+  html += `<div><div class="sa4-fs-t down">Moins coûteux que la moyenne nationale</div>${bas.length ? `<ul>${bas.map(li).join('')}</ul>` : '<div class="sa4-na">—</div>'}</div>`;
+  return `<div class="sa4-fs-cols">${html}</div>`;
 }
 
 /** Remplit le gabarit #synthese-a4 pour la structure courante. */
@@ -5746,12 +5802,17 @@ function refreshSyntheseA4(structureId, annee) {
   const nbScore = couts.filter(r => r.ind.sens === 'bas' && r.ecartNat != null).length;
   q('#sa4-couts-resume').innerHTML = nbScore
     ? `<b>${nbHaut}</b> ratio${nbHaut > 1 ? 's' : ''} de coût sur <b>${nbScore}</b> supérieur${nbHaut > 1 ? 's' : ''} de plus de 5 % à la moyenne nationale.` : '';
+  let rubCourante = null;
   q('#sa4-couts-tbody').innerHTML = couts.map(r => {
     const cN = _synEcartClasse(r.ecartNat, r.ind), cG = _synEcartClasse(r.ecartGroupe, r.ind);
-    return `<tr>
-      <td><div class="sa4-ind">${r.ind.label}${r.commentaire ? ' <span class="sa4-com-dot" title="Commentaire saisi">●</span>' : ''}</div><div class="sa4-ind-s">${r.ind.periode === 'N' ? annee : r.ind.periode}</div></td>
+    const entete = r.ind.rubrique !== rubCourante
+      ? `<tr class="sa4-rub"><td colspan="7">${r.ind.rubrique}</td></tr>` : '';
+    rubCourante = r.ind.rubrique;
+    const periode = r.ind.periode === 'N' ? '' : r.ind.periode;
+    return `${entete}<tr class="${r.ind.sous ? 'sa4-sous' : ''}">
+      <td><span class="sa4-ind">${r.ind.sous ? 'dont ' : ''}${r.ind.label}</span>${periode ? ` <span class="sa4-ind-s">${periode}</span>` : ''}${r.commentaire ? ' <span class="sa4-com-dot" title="Explication saisie">●</span>' : ''}</td>
       <td class="num strong">${_synFormat(r.val, r.ind)}</td>
-      <td class="num">${r.moyGroupe != null ? _synFormat(r.moyGroupe, r.ind) : '—'}<div class="sa4-ind-s"><span class="sa4-ec ${cG}">${r.ecartGroupe != null ? _synFormatEcart(r.ecartGroupe, r.ind) : ''}</span></div></td>
+      <td class="num">${r.moyGroupe != null ? _synFormat(r.moyGroupe, r.ind) : '—'}${r.ecartGroupe != null ? ` <span class="sa4-ec ${cG}">${_synFormatEcart(r.ecartGroupe, r.ind)}</span>` : ''}</td>
       <td class="num">${r.moyNat != null ? _synFormat(r.moyNat, r.ind) : '—'}</td>
       <td class="num"><span class="sa4-badge ${cN || 'none'}">${_synFormatEcart(r.ecartNat, r.ind)}</span></td>
       <td class="num">${r.rang ? `${r.rang}<span class="sa4-ind-s"> / ${r.total}</span>` : '—'}</td>
@@ -5759,17 +5820,16 @@ function refreshSyntheseA4(structureId, annee) {
     </tr>`;
   }).join('');
   q('#sa4-rang-note').textContent = groupe
-    ? `Rang : 1 = valeur la plus élevée parmi les ${getSynthesePairs(groupe).length} ${groupe.label}.`
+    ? `rang 1 = valeur la plus élevée des ${getSynthesePairs(groupe).length} ${groupe.label}`
     : 'Pas de groupe de classement pour cette structure.';
 
   q('#sa4-faits').innerHTML = _synFaitsSaillants(couts);
 
-  const coms = couts.filter(r => r.commentaire);
+  const coms = getSyntheseCommentairesCouts(structureId, annee);
   q('#sa4-com-couts').innerHTML = coms.length
-    ? `<ul>${coms.map(r => `<li><b>${r.ind.label}</b> : ${_synEsc(r.commentaire)}</li>`).join('')}</ul>`
+    ? `<ul>${coms.map(c => `<li><b>${_synEsc(c.label)}</b> : ${_synEsc(c.texte)}</li>`).join('')}</ul>`
     : '<div class="sa4-na">Aucune explication saisie.</div>';
 
-  q('#sa4-pied').textContent = `Sources : Grist (Consolidation_Structure, Fonctionnement, Consolidation, Budget). Édité le ${new Date().toLocaleDateString('fr-FR')}.`;
 }
 
 /** Export PDF de la synthèse sur une page A4 portrait. */

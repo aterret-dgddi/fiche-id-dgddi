@@ -1234,7 +1234,7 @@
     .sa4-toolbar-t { font-size:12px; font-weight:700; color:var(--rep); text-transform:uppercase; letter-spacing:.5px; }
     .sa4-toolbar button { background:var(--rep); color:#fff; border:none; border-radius:5px; padding:5px 12px; font-size:11px; font-weight:600; font-family:'Marianne',sans-serif; cursor:pointer; }
     .sa4-toolbar button:disabled { opacity:.5; cursor:wait; }
-    #synthese-a4 { width:794px; min-height:1123px; margin:0 auto; background:#fff; box-shadow:var(--shadow-lg); padding:28px 34px 20px; display:flex; flex-direction:column; gap:12px; color:var(--gris1); font-size:11px; line-height:1.4; }
+    #synthese-a4 { width:794px; min-height:1123px; margin:0 auto; background:#fff; box-shadow:var(--shadow-lg); padding:24px 34px 18px; display:flex; flex-direction:column; gap:8px; color:var(--gris1); font-size:11px; line-height:1.4; }
     .sa4-head { display:flex; align-items:center; gap:16px; border-bottom:3px solid var(--rep); padding-bottom:10px; }
     .sa4-head img { height:52px; width:auto; }
     .sa4-head-c { flex:1; }
@@ -1244,25 +1244,26 @@
     #sa4-annee { font-size:10.5px; font-weight:700; color:var(--rep); background:var(--rep-pale); border-radius:4px; padding:4px 9px; white-space:nowrap; }
     .sa4-h { font-size:11px; font-weight:700; color:var(--rep); text-transform:uppercase; letter-spacing:.5px; border-left:3px solid var(--rep); padding-left:7px; margin-bottom:7px; }
     .sa4-kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
-    .sa4-kpi { background:var(--gris4); border-radius:5px; padding:7px 8px; }
+    .sa4-kpi { background:var(--gris4); border-radius:5px; padding:5px 8px; }
     .sa4-kpi-l { font-size:9px; color:var(--gris2); text-transform:uppercase; letter-spacing:.3px; font-weight:600; }
     .sa4-kpi-v { font-size:14px; font-weight:700; color:var(--gris1); margin:2px 0 2px; white-space:nowrap; }
     .sa4-kpi-s { font-size:9px; color:var(--gris2); line-height:1.35; }
     .sa4-budget { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .sa4-bud { border:1px solid var(--bord); border-radius:5px; padding:7px 10px; }
     .sa4-bud-l { font-size:10px; font-weight:700; color:var(--gris2); margin-bottom:3px; }
-    .sa4-bud-row { display:grid; grid-template-columns:58px 66px 1fr; align-items:center; column-gap:8px; padding:3px 0; }
+    .sa4-bud-row { display:grid; grid-template-columns:58px 66px 1fr; align-items:center; column-gap:8px; padding:1px 0; }
     .sa4-bud-lib { font-size:9.5px; color:var(--gris2); font-weight:600; }
     .sa4-bud-v { font-size:14px; font-weight:800; color:var(--rep); text-align:right; white-space:nowrap; }
-    .sa4-bud-s { grid-column:2 / 4; font-size:9px; color:var(--gris2); }
-    .sa4-gauge { position:relative; height:7px; background:var(--gris4); border-radius:4px; }
-    .sa4-gauge > span { position:absolute; left:0; top:0; bottom:0; background:var(--rep2); border-radius:4px; }
-    .sa4-gauge > i { position:absolute; top:-3px; width:2px; height:13px; background:var(--gris1); }
+    .sa4-bud-s { font-size:9px; color:var(--gris2); line-height:1.35; }
     .sa4-resume { font-size:10.5px; color:var(--gris2); margin:-2px 0 6px; }
     .sa4-table { width:100%; border-collapse:collapse; }
     .sa4-table th { font-size:9px; text-transform:uppercase; letter-spacing:.3px; color:var(--gris2); font-weight:700; text-align:left; padding:5px 6px; background:var(--rep-pale); }
     .sa4-table th.num, .sa4-table td.num { text-align:right; }
-    .sa4-table td { padding:4px 6px; border-bottom:1px solid var(--gris4); vertical-align:middle; font-size:10.5px; }
+    .sa4-table tr.sa4-rub td { background:var(--gris4); color:var(--rep); font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; padding:3px 6px; }
+    .sa4-table tr.sa4-sous td:first-child { padding-left:20px; }
+    .sa4-table tr.sa4-sous .sa4-ind { font-weight:400; color:var(--gris2); }
+    .sa4-table td { padding:2px 6px; border-bottom:1px solid var(--gris4); vertical-align:middle; font-size:10px; line-height:1.3; }
+    .sa4-table td.num { white-space:nowrap; }
     .sa4-table td.strong { font-weight:700; color:var(--rep); white-space:nowrap; }
     .sa4-ind { font-weight:600; }
     .sa4-ind-s { font-size:8.5px; color:var(--gris3); font-weight:400; }
@@ -1274,7 +1275,7 @@
     .sa4-badge.flat, .sa4-badge.none { background:var(--gris4); color:var(--gris2); }
     .sa4-ec.up-bad { color:var(--rouge); } .sa4-ec.down-good { color:var(--vert); } .sa4-ec.neutral { color:var(--rep2); }
     .sa4-na { color:var(--gris3); font-style:italic; }
-    .sa4-strip { position:relative; width:140px; height:16px; }
+    .sa4-strip { position:relative; width:130px; height:15px; }
     .sa4-line { position:absolute; left:4%; right:4%; top:7px; height:2px; background:var(--bord); }
     .sa4-dot { position:absolute; top:5px; width:6px; height:6px; margin-left:-3px; border-radius:50%; background:#B8C4D3; }
     .sa4-nat { position:absolute; top:1px; width:2px; height:14px; margin-left:-1px; background:var(--gris1); }
@@ -1285,11 +1286,12 @@
     .sa4-legend > span { display:inline-flex; align-items:center; gap:4px; }
     .sa4-legend .sa4-dot, .sa4-legend .sa4-nat, .sa4-legend .sa4-me { position:static; margin:0; }
     .sa4-cols { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .sa4-fs-cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
     .sa4-fs-t { font-size:10px; font-weight:700; margin:2px 0 3px; }
     .sa4-fs-t.up { color:var(--rouge); } .sa4-fs-t.down { color:var(--vert); }
     #sa4-faits ul, #sa4-com-couts ul { margin:0 0 6px 16px; padding:0; }
     #sa4-faits li, #sa4-com-couts li { margin:2px 0; font-size:10.5px; }
-    #sa4-com-couts { max-height:320px; overflow:hidden; }
+    
     .sa4-notes b { color:var(--gris2); }
     .sa4-notes { margin-top:auto; border-top:1px solid var(--bord); padding-top:6px; font-size:8.5px; color:var(--gris3); line-height:1.45; }
   </style>
@@ -1406,7 +1408,7 @@
         <div>
           <div class="sa4-h" id="sa4-budget-titre">Exécution budgétaire</div>
           <div class="sa4-budget" id="sa4-budget"></div>
-          <div class="sa4-legend"><span><i style="display:inline-block;width:2px;height:10px;background:var(--gris1);"></i>Taux national</span><span id="sa4-budget-note"></span></div>
+          <div class="sa4-legend"><span id="sa4-budget-note"></span></div>
         </div>
 
         <div>
@@ -1418,8 +1420,8 @@
                 <th>Indicateur</th>
                 <th class="num">Structure</th>
                 <th class="num">Moy. groupe</th>
-                <th class="num">Moy. nationale</th>
-                <th class="num">Écart national</th>
+                <th class="num">Moy. nat.</th>
+                <th class="num">Écart nat.</th>
                 <th class="num">Rang</th>
                 <th>Positionnement</th>
               </tr>
@@ -1427,12 +1429,15 @@
             <tbody id="sa4-couts-tbody"></tbody>
           </table>
           <div class="sa4-legend">
-            <span><span class="sa4-me neutre"></span>Structure</span>
-            <span><span class="sa4-dot"></span>Autres structures du même type</span>
-            <span><span class="sa4-nat"></span>Moyenne nationale</span>
-            <span><span class="sa4-com-dot">●</span>Explication saisie (voir plus bas)</span>
+            <span>Structure :</span>
+            <span><span class="sa4-me"></span>plus coûteuse</span>
+            <span><span class="sa4-me favorable"></span>moins coûteuse</span>
+            <span><span class="sa4-me neutre"></span>sans jugement / écart &lt; 5 %</span>
+            <span><span class="sa4-dot"></span>autres structures du même type</span>
+            <span><span class="sa4-nat"></span>moyenne nationale</span>
+            <span><span class="sa4-com-dot">●</span>explication saisie</span>
+            <span id="sa4-rang-note"></span>
           </div>
-          <div class="sa4-legend" id="sa4-rang-note"></div>
         </div>
 
         <div>
@@ -1446,11 +1451,9 @@
         </div>
 
         <div class="sa4-notes">
-          <b>Lecture de la situation en coût.</b> Écart national : écart de la structure à la moyenne nationale.
-          Rouge = coût supérieur de plus de 5 % à la moyenne nationale, vert = inférieur de plus de 5 %, gris = écart de moins de 5 % (seuil de 2 points pour la vétusté).
-          La masse salariale par agent n'est pas colorée : elle dépend surtout de la structure des emplois.
-          Moy. groupe : moyenne des structures du même type (DI, DR outre-mer ou SCN).
-          <div id="sa4-pied"></div>
+          <b>Lecture de la situation en coût.</b> Écart nat. : écart de la structure à la moyenne nationale — rouge : coût supérieur de plus de 5 % ; vert : inférieur de plus de 5 % ;
+          gris : écart de moins de 5 % (2 points pour la vétusté) ; bleu : ratio présenté sans jugement (formation, véhicules par agent SU).
+          Moy. groupe : moyenne des structures du même type (DI, DR outre-mer ou SCN), suivie de l'écart de la structure à cette moyenne.
         </div>
       </div>
     </div>
