@@ -5892,6 +5892,15 @@ function _h2cOnClone(clonedDoc) {
   } catch(e) {}
 }
 
+/** Contenu des exports PDF (fiche seule, toutes structures, ZIP) — choisi dans la modale. */
+const PDF_EXPORT_CONTENU = { synthese: true, details: true };
+
+function _pdfSuffixeContenu() {
+  if (PDF_EXPORT_CONTENU.synthese && !PDF_EXPORT_CONTENU.details) return ' - Synthese';
+  if (!PDF_EXPORT_CONTENU.synthese && PDF_EXPORT_CONTENU.details) return ' - Donnees detaillees';
+  return '';
+}
+
 function exportToPDF() {
   showExportModal();
 }
@@ -5940,6 +5949,27 @@ function showExportModal() {
     </div>
     
     <div style="padding: 24px; overflow-y: auto;">
+      <div style="margin-bottom: 24px;">
+        <label style="display: block; font-weight: 600; color: #1E2D3D; margin-bottom: 12px; font-size: 14px;">🧩 Contenu</label>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <label style="display: flex; align-items: center; padding: 10px 12px; border: 2px solid #E6ECF8; border-radius: 8px; cursor: pointer;">
+            <input type="checkbox" id="export-contenu-synthese" ${PDF_EXPORT_CONTENU.synthese ? 'checked' : ''} style="margin-right: 12px; width: 18px; height: 18px; cursor: pointer;">
+            <div>
+              <div style="font-weight: 600; color: #002F6C; font-size: 14px;">Synthèse</div>
+              <div style="font-size: 12px; color: #6c757d; margin-top: 2px;">Page A4 : chiffres clés, exécution budgétaire, situation en coût</div>
+            </div>
+          </label>
+          <label style="display: flex; align-items: center; padding: 10px 12px; border: 2px solid #E6ECF8; border-radius: 8px; cursor: pointer;">
+            <input type="checkbox" id="export-contenu-details" ${PDF_EXPORT_CONTENU.details ? 'checked' : ''} style="margin-right: 12px; width: 18px; height: 18px; cursor: pointer;">
+            <div>
+              <div style="font-weight: 600; color: #002F6C; font-size: 14px;">Données détaillées</div>
+              <div style="font-size: 12px; color: #6c757d; margin-top: 2px;">Vue d'ensemble et toutes les sections (budget, RH, informatique…)</div>
+            </div>
+          </label>
+        </div>
+        <div id="export-contenu-erreur" style="display: none; color: #B52020; font-size: 12px; margin-top: 6px;">Cochez au moins un contenu.</div>
+      </div>
+
       <div style="margin-bottom: 24px;">
         <label style="display: block; font-weight: 600; color: #1E2D3D; margin-bottom: 12px; font-size: 14px;">📄 Mode d'export</label>
         <div style="display: flex; flex-direction: column; gap: 8px;">
@@ -6041,6 +6071,14 @@ function showExportModal() {
   
   document.getElementById('btn-confirm-export').addEventListener('click', async () => {
     const mode = document.querySelector('input[name="export-mode"]:checked').value;
+    const avecSynthese = document.getElementById('export-contenu-synthese').checked;
+    const avecDetails = document.getElementById('export-contenu-details').checked;
+    if (!avecSynthese && !avecDetails) {
+      document.getElementById('export-contenu-erreur').style.display = 'block';
+      return;
+    }
+    PDF_EXPORT_CONTENU.synthese = avecSynthese;
+    PDF_EXPORT_CONTENU.details = avecDetails;
     
     let filters = null;
     if (mode === 'multiple' || mode === 'zip') {
@@ -6085,7 +6123,7 @@ async function exportSingleStructurePDF(struct, annee) {
   try {
     const pdf = new jsPDF('p', 'mm', 'a4', { compress: true });
     await addStructureToPDF(pdf, struct, annee, true);
-    pdf.save(`Fiche Id - ${struct.sigle} - ${getPDFTimestamp()}.pdf`);
+    pdf.save(`Fiche Id - ${struct.sigle}${_pdfSuffixeContenu()} - ${getPDFTimestamp()}.pdf`);
     hideLoadingMessage(loadingDiv);
   } catch (error) {
     hideLoadingMessage(loadingDiv);
@@ -6130,7 +6168,7 @@ async function exportAllStructuresInOnePDF(filters) {
       isFirstPage = false;
     }
     
-    pdf.save(`toutes-structures-${annee}-${getPDFTimestamp()}.pdf`);
+    pdf.save(`toutes-structures${_pdfSuffixeContenu().replace(/ - /g, '-').replace(/ /g, '-').toLowerCase()}-${annee}-${getPDFTimestamp()}.pdf`);
     hideLoadingMessage(loadingDiv);
     alert(`PDF généré avec succès avec ${structures.length} structures !`);
   } catch (error) {
@@ -6178,7 +6216,7 @@ async function exportAllStructuresAsZIP(filters) {
       await addStructureToPDF(pdf, struct, annee, true);
       
       const pdfBlob = pdf.output('blob');
-      zip.file(`Fiche Id - ${struct.sigle} - ${getPDFTimestamp()}.pdf`, pdfBlob);
+      zip.file(`Fiche Id - ${struct.sigle}${_pdfSuffixeContenu()} - ${getPDFTimestamp()}.pdf`, pdfBlob);
     }
     
     loadingDiv.querySelector('div:last-child').textContent = 'Compression de l\'archive...';
@@ -7360,14 +7398,27 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
   // ── Synthèse A4 : page dédiée juste après la page de garde ──
   // (la vue d'ensemble — sujets à enjeux et analyse — suit sur la page suivante)
   const syntheseA4 = document.getElementById('synthese-a4');
-  if (syntheseA4 && syntheseA4.offsetParent) {
-    const cSyn = await html2canvas(syntheseA4, { scale:2, useCORS:true, logging:false, backgroundColor:'#ffffff', onclone:_h2cOnClone });
+  if (PDF_EXPORT_CONTENU.synthese && syntheseA4 && syntheseA4.offsetParent) {
+    // Dans la fiche complète, le bandeau PDF porte déjà le nom de la structure :
+    // on retire l'en-tête propre à la synthèse (conservé dans l'export A4 seul).
+    const cSyn = await html2canvas(syntheseA4, { scale:2, useCORS:true, logging:false, backgroundColor:'#ffffff',
+      onclone: doc => {
+        _h2cOnClone(doc);
+        const el = doc.getElementById('synthese-a4');
+        if (!el) return;
+        const head = el.querySelector('.sa4-head');
+        if (head) head.style.display = 'none';
+        el.style.minHeight = '0';
+        el.style.paddingTop = '6px';
+        el.style.boxShadow = 'none';
+      } });
+    const ySyn = headerHeight + 4;
     const zoneW = pageWidth - 2 * margin;
-    const zoneH = pageHeight - footerHeight - margin - yPosition;
+    const zoneH = pageHeight - footerHeight - 4 - ySyn;
     let wSyn = zoneW, hSyn = cSyn.height * zoneW / cSyn.width;
     if (hSyn > zoneH) { hSyn = zoneH; wSyn = cSyn.width * zoneH / cSyn.height; }
-    pdf.addImage(cSyn.toDataURL('image/jpeg', 0.9), 'JPEG', (pageWidth - wSyn) / 2, yPosition, wSyn, hSyn);
-    _pdfCtx.addPage();
+    pdf.addImage(cSyn.toDataURL('image/jpeg', 0.9), 'JPEG', (pageWidth - wSyn) / 2, ySyn, wSyn, hSyn);
+    if (PDF_EXPORT_CONTENU.details) _pdfCtx.addPage();
   }
 
   // ── 1. En-tête + Vue d'ensemble : header image, pills image, texte natif ──
@@ -7377,7 +7428,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
   // Masquer la vignette fiche-header (le header PDF suffit)
   if (ficheHeader) ficheHeader.style.display = 'none';
 
-  if (mainCommentBox && mainCommentBox.offsetParent) {
+  if (PDF_EXPORT_CONTENU.details && mainCommentBox && mainCommentBox.offsetParent) {
     const vdeBtns = mainCommentBox.querySelectorAll('.comment-edit-btn, .comment-save-btn, .comment-cancel-btn');
     vdeBtns.forEach(btn => { btn.dataset.pdfHidden = btn.style.display; btn.style.display = 'none'; });
     const vdePillsEditor = mainCommentBox.querySelector('.pills-editor');
@@ -7438,7 +7489,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
     if (vdePillsEditor) vdePillsEditor.style.display = '';
     if (vdeTextarea) { vdeTextarea.style.display = vdeTextarea.dataset.pdfHidden || ''; delete vdeTextarea.dataset.pdfHidden; }
 
-  } else if (ficheHeader && ficheHeader.offsetParent) {
+  } else if (PDF_EXPORT_CONTENU.details && ficheHeader && ficheHeader.offsetParent) {
     await captureElementToImage(ficheHeader);
   }
 
@@ -7453,7 +7504,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
 
   const ficheBodyChildren = Array.from(ficheBody.children);
 
-  for (const child of ficheBodyChildren) {
+  for (const child of (PDF_EXPORT_CONTENU.details ? ficheBodyChildren : [])) {
     // Ignorer éléments cachés et hors DOM
     if (child.style.display === 'none' || !child.offsetParent) continue;
     // Synthèse A4 : exportée à part (exportSyntheseA4PDF), pas dans la fiche complète
