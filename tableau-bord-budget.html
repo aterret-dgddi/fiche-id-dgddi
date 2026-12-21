@@ -796,7 +796,9 @@ function extractBudgetData(budgetTable, structureId, structuresTable) {
       // REJB par nature, AE uniquement (déjà déduits des taux ci-dessus)
       rejb_ae_vehicules: rejb_ae_v, rejb_ae_fonctionnement: rejb_ae_f,
       rejb_ae_t6: rejb_ae_t6, rejb_ae_immo: rejb_ae_i,
-      rejb_ae_total: rejb_ae_v + rejb_ae_f + rejb_ae_i,
+      // T6 exclu pour les DI (hors buralistes), inclus pour le DG où Grist
+      // consolide le T6 dans Dot_AE_Total/Conso_AE_Total.
+      rejb_ae_total: rejb_ae_v + rejb_ae_f + rejb_ae_i + (isSiegeHere ? rejb_ae_t6 : 0),
       // BOP Local/Central (Phase 4)
       dot_ae_total_local, dot_ae_total_central, conso_ae_total_local, conso_ae_total_central,
       taux_ae_total_local:   taux(conso_ae_total_local, dot_ae_total_local),
@@ -1602,7 +1604,9 @@ function renderRejbParStructure(budgetTable, structuresTable) {
   const totF = rows.reduce((acc, r) => acc + r.f, 0);
   const totT = rows.reduce((acc, r) => acc + r.t, 0);
   const totI = rows.reduce((acc, r) => acc + r.im, 0);
-  const totTotal = rows.reduce((acc, r) => acc + r.total, 0);
+  // Total national = somme de toutes les lignes REJB (4 natures, T6 compris),
+  // indépendamment du périmètre de REJB_Total propre à chaque structure.
+  const totTotal = totV + totF + totT + totI;
   html += `<tr style="border-top:2px solid var(--bord);font-weight:700;"><td>Total</td>`
     + `<td style="text-align:right;">${fmtEuro(totV)}</td>`
     + `<td style="text-align:right;">${fmtEuro(totF)}</td>`
@@ -1649,7 +1653,9 @@ function getNationalBudgetDetail() {
       rejb_ae_immo           += Number(STATE_budgetTable['REJB_Immo']?.[i]) || 0;
     }
   }
-  const rejb_ae_total = rejb_ae_vehicules + rejb_ae_fonctionnement + rejb_ae_immo;
+  // Consolidation nationale : Total REJB = somme de toutes les lignes REJB,
+  // T6 Buralistes compris (le T6 est consolidé au niveau national).
+  const rejb_ae_total = rejb_ae_vehicules + rejb_ae_fonctionnement + rejb_ae_t6 + rejb_ae_immo;
 
   return {
     rejb_ae_vehicules, rejb_ae_fonctionnement, rejb_ae_t6, rejb_ae_immo, rejb_ae_total,

@@ -936,7 +936,10 @@ function getBudgetData(structureId, annee) {
     rejb_ae_t6:              n('REJB_T6buralistes'),
     get rejb_ae_total_local() { return this.rejb_ae_vehicules_local + this.rejb_ae_fonctionnement_local + this.rejb_ae_immo_local; },
     get rejb_ae_total_central() { return this.rejb_ae_vehicules_central + this.rejb_ae_fonctionnement_central + this.rejb_ae_immo_central; },
-    get rejb_ae_total() { return this.rejb_ae_vehicules + this.rejb_ae_fonctionnement + this.rejb_ae_immo; },
+    // T6 exclu pour les DI (hors buralistes) ; inclus pour le DG (Siège), où
+    // Grist consolide le T6 dans Dot_AE_Total/Conso_AE_Total.
+    get rejb_ae_total() { return this.rejb_ae_vehicules + this.rejb_ae_fonctionnement + this.rejb_ae_immo
+      + (_isStructureSiege(structureId) ? this.rejb_ae_t6 : 0); },
     // Dotations par nature et par BOP — aucune n'est splittée côté saisie :
     // Véhicules/Fonctionnement sont 100% locales, Immobilier est 100% centrale.
     get dot_ae_vehicules_local() { return this.dot_ae_vehicules; },
@@ -5411,6 +5414,416 @@ options: {
 /**
  * Fonction principale d'export PDF - affiche le menu popup
  */
+// ═══════════════════════════════════════════════════════════════
+// SYNTHÈSE A4 — principaux indicateurs et situation en coût
+// ═══════════════════════════════════════════════════════════════
+// La partie « Situation en coût » reprend le widget Indicateurs de coûts
+// (indicateurs-couts-core.js) : mêmes indicateurs (clés, colonnes lues),
+// mêmes groupes de classement (Structures.Type_Affichage), mêmes moyennes
+// Consolidation, même convention de rang (1 = valeur la plus élevée) et mêmes
+// commentaires (table Commentaires, Section = 'Cout_<clé>').
+// Aucune valeur métier n'est recalculée : le JS trie, classe et affiche des écarts.
+// ⚠ SYNTHESE_IC_INDICATEURS est un sous-ensemble de IC_INDICATEURS : toute
+// modification d'un indicateur dans le widget doit être reportée ici.
+
+const SYNTHESE_IC_GROUPES = [
+  { key: 'DI',   label: 'DI',           types: ['DI_Hexagone', 'DI_Outremer'], perimetre: 'DI' },
+  { key: 'DROM', label: 'DR outre-mer', types: ['DR_Outremer', 'DR_Antilles'], perimetre: 'Outremer' },
+  { key: 'SCN',  label: 'SCN',          types: ['SCN'],                        perimetre: 'SCN' },
+];
+
+const SYNTHESE_IC_INDICATEURS = [
+  { key: 'ms_agent', label: 'Masse salariale / agent', periode: 'N',
+    src: 'cs', col: 'MS_Par_Agent', moyCol: 'Moyenne_MS_Par_Agent', unite: '€', dec: 0, sens: 'neutre' },
+  { key: 'fonct_agent_4ans', label: 'Fonctionnement maîtrisable / agent', periode: 'lissé 2022-2025',
+    src: 'fonct', col: 'Fonct_agent_4ans', moyCol: 'Moy_Fonct_Par_Agent_4ans', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'frais_agent', label: 'Frais de mission / agent', periode: 'N',
+    src: 'cs', col: 'Frais_Mission_Par_Agent', moyCol: 'Moyenne_Frais_Par_Agent', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'it_agent_4ans', label: 'Bureautique / agent', periode: 'lissé 4 ans',
+    src: 'cs', col: 'IT_Par_Agent_Lisse', moyCol: 'Moy_Budget_IT_Moyen_Par_Agent_4ans', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'cout_vehicule', label: 'Coût de fonctionnement / véhicule', periode: 'N',
+    src: 'cs', col: 'Cout_Fonctionnement_Par_Vehicule', moyCol: 'Moy_Cout_Fonctionnement_Par_Vehicule', unite: '€', dec: 0, sens: 'bas' },
+  { key: 'cout_m2_energie', label: 'Coût énergie / m²', periode: 'N',
+    src: 'cs', col: 'Cout_Surfacique', moyCol: 'Moy_Cout_Surfacique', unite: '€/m²', dec: 1, sens: 'bas' },
+  { key: 'm2_resident', label: 'Surface / résident', periode: 'N',
+    src: 'cs', col: 'Ratio_Occupation', moyCol: 'Moy_Ratio_Occupation', unite: 'm²/rés.', dec: 1, sens: 'bas' },
+  { key: 'vetuste', label: 'Taux de vétusté du parc', periode: 'N',
+    src: 'cs', col: 'Taux_Vetuste', moyCol: 'Taux_Vetuste_Moyen', unite: '%', dec: 1, sens: 'bas', ecartPts: true },
+];
+
+const SYNTHESE_IC_SECTION_PREFIX = 'Cout_';
+
+function _synNum(v) {
+  const n = Number(v);
+  return (v === null || v === undefined || v === '' || !isFinite(n)) ? null : n;
+}
+
+/** Groupe de classement (comme icGetStructures) : null pour le DG et les DR métropole. */
+function getSyntheseGroupe(structureId) {
+  const s = FICHE_STATE.data.structures;
+  if (!s || !s.id) return null;
+  const i = s.id.indexOf(structureId);
+  if (i === -1) return null;
+  const ta = s.Type_Affichage?.[i];
+  return SYNTHESE_IC_GROUPES.find(g => g.types.includes(ta)) || null;
+}
+
+function getSynthesePairs(groupe) {
+  const s = FICHE_STATE.data.structures;
+  if (!s || !groupe) return [];
+  return s.id.filter((id, i) => groupe.types.includes(s.Type_Affichage?.[i]));
+}
+
+/** Valeur lue telle quelle (même logique que icGetValeur). */
+function getSyntheseValeur(ind, structureId, annee) {
+  let raw = null;
+  if (ind.src === 'cs') {
+    const cs = FICHE_STATE.data.consolidation_structure;
+    if (!cs || !cs.Structure) return null;
+    const i = cs.Structure.findIndex((s, j) => s === structureId && cs.Annee[j] === annee);
+    if (i === -1) return null;
+    raw = cs[ind.col]?.[i];
+  } else if (ind.src === 'fonct') {
+    const f = FICHE_STATE.data.fonctionnement;
+    if (!f || !f.Structure) return null;
+    let i = -1;
+    if (f.Est_Consolide) i = f.Structure.findIndex((s, j) => s === structureId && f.Est_Consolide[j]);
+    if (i === -1) i = f.Structure.findIndex((s, j) => s === structureId && !f.Est_Consolide?.[j]);
+    if (i === -1) i = f.Structure.indexOf(structureId);
+    if (i === -1) return null;
+    raw = f[ind.col]?.[i];
+  }
+  const v = _synNum(raw);
+  return v && v > 0 ? v : null;
+}
+
+/** Moyenne lue dans Consolidation (même logique que icGetMoyenne). */
+function getSyntheseMoyenne(ind, perimetre, annee) {
+  const c = FICHE_STATE.data.consolidation;
+  if (!c || !c.Perimetre || !ind.moyCol) return null;
+  for (let i = 0; i < c.Perimetre.length; i++) {
+    if (c.Perimetre[i] === perimetre && c.Annee[i] === annee) {
+      const v = _synNum(c[ind.moyCol]?.[i]);
+      return v && v > 0 ? v : null;
+    }
+  }
+  return null;
+}
+
+function _synEcart(val, ref, ind) {
+  if (val == null || ref == null || ref === 0) return null;
+  return ind.ecartPts ? (val - ref) : (val - ref) / ref * 100;
+}
+
+/** Classe d'écart (mêmes seuils que icEcartClasse : 5 % ou 2 pts). */
+function _synEcartClasse(e, ind) {
+  if (e == null) return '';
+  const seuil = ind.ecartPts ? 2 : 5;
+  if (Math.abs(e) < seuil) return 'flat';
+  if (ind.sens === 'bas') return e > 0 ? 'up-bad' : 'down-good';
+  return 'neutral';
+}
+
+function _synFormat(val, ind) {
+  if (val == null) return 'n.d.';
+  const n = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: ind.dec, maximumFractionDigits: ind.dec }).format(val);
+  if (!ind.unite) return n;
+  return ind.unite === '%' ? `${n} %` : `${n} ${ind.unite}`;
+}
+
+function _synFormatEcart(e, ind) {
+  if (e == null) return '—';
+  const signe = e > 0 ? '+' : (e < 0 ? '−' : '');
+  return ind.ecartPts
+    ? `${signe}${Math.abs(e).toFixed(1).replace('.', ',')} pt`
+    : `${signe}${Math.abs(Math.round(e))} %`;
+}
+
+function _synEsc(t) {
+  return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Commentaire saisi dans le widget Indicateurs de coûts. */
+function getSyntheseCommentaireCout(structureId, annee, indKey) {
+  return (typeof getCommentaire === 'function')
+    ? (getCommentaire(structureId, annee, SYNTHESE_IC_SECTION_PREFIX + indKey) || '') : '';
+}
+
+/** Lignes « situation en coût » : valeur, moyennes, écarts, rang dans le groupe. */
+function getSyntheseCouts(structureId, annee) {
+  const groupe = getSyntheseGroupe(structureId);
+  const pairs = getSynthesePairs(groupe);
+  return SYNTHESE_IC_INDICATEURS.map(ind => {
+    const val = getSyntheseValeur(ind, structureId, annee);
+    const moyNat = getSyntheseMoyenne(ind, 'National', annee);
+    const moyGroupe = groupe ? getSyntheseMoyenne(ind, groupe.perimetre, annee) : null;
+    // Rang 1 = valeur la plus élevée (convention du widget)
+    const vals = pairs.map(id => ({ id, v: getSyntheseValeur(ind, id, annee) }))
+      .filter(x => x.v != null).sort((a, b) => b.v - a.v);
+    const r = vals.findIndex(x => x.id === structureId);
+    const n = vals.length;
+    return {
+      ind, val, moyNat, moyGroupe,
+      ecartNat: _synEcart(val, moyNat, ind),
+      ecartGroupe: _synEcart(val, moyGroupe, ind),
+      rang: r >= 0 ? r + 1 : null, total: n,
+      quartile: r >= 0 && n ? Math.min(4, Math.ceil((r + 1) / n * 4)) : null,
+      valsPairs: vals.map(x => x.v),
+      commentaire: getSyntheseCommentaireCout(structureId, annee, ind.key)
+    };
+  });
+}
+
+/** Immobilier (SUB, sites) avec repli DI 972 sur les DR rattachées. */
+function _syntheseImmo(structureId, annee) {
+  let d = getConsolidationStructureData(structureId, annee);
+  if (!d || !d.sub_total) {
+    const drIds = getDRRattachees(structureId);
+    let sub = 0, nb = 0;
+    drIds.forEach(id => { const x = getConsolidationStructureData(id, annee); if (x) { sub += x.sub_total || 0; nb += x.nb_sites || 0; } });
+    if (sub) d = { sub_total: sub, nb_sites: nb };
+  }
+  return d;
+}
+
+/** Chiffres clés (profil) de la structure. */
+function getSyntheseChiffresCles(structureId, annee) {
+  const rh = getRHData(structureId, annee);
+  const rh1 = getRHData(structureId, annee - 1);
+  const veh = getVehiculesData(structureId, annee);
+  const it = getInformatiqueData(structureId, annee);
+  const immo = _syntheseImmo(structureId, annee);
+  const nat = getConsolidationData('National', annee);
+  let age = null;
+  if (rh && rh.effectif_total > 0) {
+    age = (rh.age_moyen_agco * rh.effectif_agco + rh.age_moyen_su * rh.effectif_su
+         + rh.age_moyen_autres * rh.effectif_autres) / rh.effectif_total;
+  }
+  return {
+    etpt: rh?.effectif_total || null,
+    etptEvol: (rh && rh1 && rh1.effectif_total > 0) ? (rh.effectif_total - rh1.effectif_total) / rh1.effectif_total : null,
+    pctSU: (rh && rh.effectif_total > 0) ? rh.effectif_su / rh.effectif_total : null,
+    masseSalariale: rh?.masse_salariale || null,
+    age: age && isFinite(age) ? age : null, ageNat: nat?.age_moyen_global || null,
+    nbVehicules: veh?.nombre_total || null, tauxVetuste: veh ? veh.taux_vetuste : null,
+    nbPostes: it?.nb_postes_travail || null, ratioPoste: it?.ratio_poste_agent || null,
+    sub: immo?.sub_total || null, nbSites: immo?.nb_sites || null
+  };
+}
+
+/** Budget : Synthèse (BOP local + central) et BOP local, comme la section Budget. */
+function getSyntheseBudget(structureId) {
+  const annee = 2026; // même année que refreshBudget
+  const d = getBudgetData(structureId, annee);
+  if (!d) return null;
+  const isSiege = _isStructureSiege(structureId);
+  const perim = getPerimetreBudget(structureId);
+  const libPerim = { Metropole: 'DI Métropole', SCN: 'SCN', Outremer: 'Outremer', National: 'National' }[perim] || perim;
+  const mP = getWeightedBudgetMoyennes(perim, annee);
+  const mN = getWeightedBudgetMoyennes('National', annee);
+  const tot = getBudgetPillValues(d, 'total');
+  const loc = getBudgetLocalLines(d, structureId).total;
+  const kAE = isSiege ? 'taux_ae_total' : 'taux_ae_total_local';
+  const kCP = isSiege ? 'taux_cp_total' : 'taux_cp_total_local';
+  return {
+    annee, libPerim, isDI: FICHE_STATE.structure?.type === 'DI',
+    dateImport: d.date_import && !isNaN(d.date_import) ? d.date_import : null,
+    ae: [
+      { lib: 'Synthèse', taux: tot.taux_ae, conso: tot.conso_ae, dot: tot.dot_ae, per: mP?.taux_ae_total, nat: mN?.taux_ae_total },
+      { lib: 'BOP local', taux: loc.taux_ae, conso: loc.conso_ae_net, dot: loc.dot_ae, per: mP?.[kAE], nat: mN?.[kAE] }
+    ],
+    cp: [
+      { lib: 'Synthèse', taux: tot.taux_cp, conso: tot.conso_cp, dot: tot.dot_cp, per: mP?.taux_cp_total, nat: mN?.taux_cp_total },
+      { lib: 'BOP local', taux: loc.taux_cp, conso: loc.conso_cp, dot: loc.dot_cp, per: mP?.[kCP], nat: mN?.[kCP] }
+    ]
+  };
+}
+
+// ── Rendu ──────────────────────────────────────────────────────
+
+function _synStrip(r) {
+  const pts = r.valsPairs;
+  if (r.val == null || pts.length < 2) return '<span class="sa4-na">—</span>';
+  const all = pts.concat(r.moyNat != null ? [r.moyNat] : []);
+  const min = Math.min(...all), max = Math.max(...all), span = (max - min) || 1;
+  const x = v => (4 + (v - min) / span * 92).toFixed(1);
+  const cls = _synEcartClasse(r.ecartNat, r.ind);
+  const meCls = cls === 'up-bad' ? '' : cls === 'down-good' ? ' favorable' : ' neutre';
+  return `<div class="sa4-strip"><span class="sa4-line"></span>`
+    + pts.map(v => `<span class="sa4-dot" style="left:${x(v)}%;"></span>`).join('')
+    + (r.moyNat != null ? `<span class="sa4-nat" style="left:${x(r.moyNat)}%;"></span>` : '')
+    + `<span class="sa4-me${meCls}" style="left:${x(r.val)}%;"></span></div>`;
+}
+
+function _synKpi(label, value, sub) {
+  return `<div class="sa4-kpi"><div class="sa4-kpi-l">${label}</div><div class="sa4-kpi-v">${value}</div><div class="sa4-kpi-s">${sub || '&nbsp;'}</div></div>`;
+}
+
+function _synPct(v, d = 1) { return v == null || isNaN(v) ? '—' : (v * 100).toFixed(d).replace('.', ',') + ' %'; }
+function _synPts(v, ref) {
+  if (v == null || ref == null) return '—';
+  const e = (v - ref) * 100;
+  return `${e >= 0 ? '+' : '−'}${Math.abs(e).toFixed(1).replace('.', ',')} pts`;
+}
+
+function _synBudgetBloc(titre, lignes, libPerim) {
+  const ligne = x => x.taux == null ? `
+      <div class="sa4-bud-row"><span class="sa4-bud-lib">${x.lib}</span><span class="sa4-na">pas de dotation</span></div>` : `
+      <div class="sa4-bud-row">
+        <span class="sa4-bud-lib">${x.lib}</span>
+        <span class="sa4-bud-v">${_synPct(x.taux)}</span>
+        <span class="sa4-gauge"><span style="width:${Math.min(100, Math.max(0, x.taux * 100)).toFixed(1)}%;"></span>${x.nat != null ? `<i style="left:${Math.min(100, x.nat * 100).toFixed(1)}%;"></i>` : ''}</span>
+        <span class="sa4-bud-s">vs ${libPerim} <b>${_synPts(x.taux, x.per)}</b> · national <b>${_synPts(x.taux, x.nat)}</b></span>
+      </div>`;
+  return `<div class="sa4-bud"><div class="sa4-bud-l">${titre}</div>${lignes.map(ligne).join('')}</div>`;
+}
+
+function _synFaitsSaillants(couts) {
+  const scored = couts.filter(r => r.ind.sens === 'bas' && r.ecartNat != null);
+  const hauts = scored.filter(r => _synEcartClasse(r.ecartNat, r.ind) === 'up-bad').sort((a, b) => b.ecartNat - a.ecartNat).slice(0, 3);
+  const bas = scored.filter(r => _synEcartClasse(r.ecartNat, r.ind) === 'down-good').sort((a, b) => a.ecartNat - b.ecartNat).slice(0, 2);
+  const li = r => `<li><b>${r.ind.label}</b> : ${_synFormat(r.val, r.ind)}, ${_synFormatEcart(r.ecartNat, r.ind)} vs national${r.rang ? ` (rang ${r.rang}/${r.total})` : ''}</li>`;
+  let html = '';
+  if (hauts.length) html += `<div class="sa4-fs-t up">Plus coûteux que la moyenne nationale</div><ul>${hauts.map(li).join('')}</ul>`;
+  if (bas.length) html += `<div class="sa4-fs-t down">Moins coûteux que la moyenne nationale</div><ul>${bas.map(li).join('')}</ul>`;
+  return html || '<div class="sa4-na">Aucun écart significatif à la moyenne nationale.</div>';
+}
+
+function _synPills(structureId, annee) {
+  const c = FICHE_STATE.data.commentaires;
+  if (!c || !c.id) return '';
+  const idx = c.id.findIndex((id, i) => c.Structure[i] === structureId && c.Annee[i] === annee && c.Section[i] === 'Synthese');
+  const txt = idx !== -1 ? (c.Pills?.[idx] || '') : '';
+  const icons = { urgent: '🔴', important: '🟠', watch: '🔵', opportunity: '🟢' };
+  return txt.split(',').map(p => p.trim()).filter(Boolean).map(p => {
+    const [cat, t] = p.split(':').map(x => (x || '').trim());
+    return cat && t ? `<span class="comment-pill ${_synEsc(cat)}"><span class="comment-pill-icon">${icons[cat] || '●'}</span><span>${_synEsc(t)}</span></span>` : '';
+  }).join('');
+}
+
+/** Remplit le gabarit #synthese-a4 pour la structure courante. */
+function refreshSyntheseA4(structureId, annee) {
+  const root = document.getElementById('synthese-a4');
+  if (!root || !FICHE_STATE.structure) return;
+  const q = sel => root.querySelector(sel);
+  const s = FICHE_STATE.structure;
+  const groupe = getSyntheseGroupe(structureId);
+  const k = getSyntheseChiffresCles(structureId, annee);
+  const couts = getSyntheseCouts(structureId, annee);
+  const b = getSyntheseBudget(structureId);
+
+  q('#sa4-nom').textContent = s.nom || '—';
+  q('#sa4-sous-titre').textContent = `${s.sigle || ''} · ${s.type === 'Siège' ? 'DG' : s.type}`
+    + (groupe ? ` · classée parmi les ${getSynthesePairs(groupe).length} ${groupe.label}` : '');
+  q('#sa4-annee').textContent = `Données ${annee}`;
+
+  const evol = k.etptEvol == null ? '' : `${k.etptEvol >= 0 ? '+' : '−'}${Math.abs(k.etptEvol * 100).toFixed(1).replace('.', ',')} % vs ${annee - 1}`;
+  q('#sa4-kpis').innerHTML = [
+    _synKpi('Effectifs', k.etpt ? formatNumber(k.etpt, 0) + ' ETPT' : '—', evol),
+    _synKpi('Part SU', _synPct(k.pctSU, 0), k.masseSalariale ? 'MS ' + formatNumber(k.masseSalariale / 1e6, 1) + ' M€' : ''),
+    _synKpi('Âge moyen', k.age ? formatNumber(k.age, 1) + ' ans' : '—', k.ageNat ? 'national ' + formatNumber(k.ageNat, 1) + ' ans' : ''),
+    _synKpi('Parc automobile', k.nbVehicules ? formatNumber(k.nbVehicules, 0) + ' véh.' : '—', k.tauxVetuste != null && k.nbVehicules ? 'vétusté ' + formatNumber(k.tauxVetuste, 0) + ' %' : ''),
+    _synKpi('Immobilier', k.sub ? formatNumber(k.sub, 0) + ' m²' : '—', k.nbSites ? k.nbSites + ' site' + (k.nbSites > 1 ? 's' : '') : ''),
+    _synKpi('Postes de travail', k.nbPostes ? formatNumber(k.nbPostes, 0) : '—', k.ratioPoste ? formatNumber(k.ratioPoste, 2) + ' / ETPT' : '')
+  ].join('');
+
+  if (!b) {
+    q('#sa4-budget').innerHTML = '<div class="sa4-na">Aucune donnée budgétaire disponible.</div>';
+    q('#sa4-budget-titre').textContent = 'Exécution budgétaire';
+  } else {
+    q('#sa4-budget').innerHTML = _synBudgetBloc('Consommation AE (y.c. REJB)', b.ae, b.libPerim)
+      + _synBudgetBloc('Consommation CP', b.cp, b.libPerim);
+    q('#sa4-budget-titre').textContent = `Exécution budgétaire ${b.annee}${b.dateImport ? ' au ' + b.dateImport.toLocaleDateString('fr-FR') : ''}`;
+    q('#sa4-budget-note').textContent = 'Synthèse = BOP local + BOP central (UO technique'
+      + (b.isDI ? '), hors buralistes' : ', buralistes)') + ' · BOP local = véhicules + fonctionnement.';
+  }
+
+  const nbHaut = couts.filter(r => _synEcartClasse(r.ecartNat, r.ind) === 'up-bad').length;
+  const nbScore = couts.filter(r => r.ind.sens === 'bas' && r.ecartNat != null).length;
+  q('#sa4-couts-resume').innerHTML = nbScore
+    ? `<b>${nbHaut}</b> ratio${nbHaut > 1 ? 's' : ''} de coût sur <b>${nbScore}</b> supérieur${nbHaut > 1 ? 's' : ''} de plus de 5 % à la moyenne nationale.` : '';
+  q('#sa4-couts-tbody').innerHTML = couts.map(r => {
+    const cN = _synEcartClasse(r.ecartNat, r.ind), cG = _synEcartClasse(r.ecartGroupe, r.ind);
+    return `<tr>
+      <td><div class="sa4-ind">${r.ind.label}${r.commentaire ? ' <span class="sa4-com-dot" title="Commentaire saisi">●</span>' : ''}</div><div class="sa4-ind-s">${r.ind.periode === 'N' ? annee : r.ind.periode}</div></td>
+      <td class="num strong">${_synFormat(r.val, r.ind)}</td>
+      <td class="num">${r.moyGroupe != null ? _synFormat(r.moyGroupe, r.ind) : '—'}<div class="sa4-ind-s"><span class="sa4-ec ${cG}">${r.ecartGroupe != null ? _synFormatEcart(r.ecartGroupe, r.ind) : ''}</span></div></td>
+      <td class="num">${r.moyNat != null ? _synFormat(r.moyNat, r.ind) : '—'}</td>
+      <td class="num"><span class="sa4-badge ${cN || 'none'}">${_synFormatEcart(r.ecartNat, r.ind)}</span></td>
+      <td class="num">${r.rang ? `${r.rang}<span class="sa4-ind-s"> / ${r.total}</span>` : '—'}</td>
+      <td>${_synStrip(r)}</td>
+    </tr>`;
+  }).join('');
+  q('#sa4-rang-note').textContent = groupe
+    ? `Rang : 1 = valeur la plus élevée parmi les ${groupe.label} renseignées (comme le widget Indicateurs de coûts).`
+    : 'Pas de groupe de classement pour cette structure.';
+
+  q('#sa4-faits').innerHTML = _synFaitsSaillants(couts);
+
+  const coms = couts.filter(r => r.commentaire);
+  q('#sa4-com-couts').innerHTML = coms.length
+    ? `<ul>${coms.map(r => `<li><b>${r.ind.label}</b> : ${_synEsc(r.commentaire)}</li>`).join('')}</ul>`
+    : '<div class="sa4-na">Aucun commentaire saisi dans le widget Indicateurs de coûts.</div>';
+
+  q('#sa4-pills').innerHTML = _synPills(structureId, annee) || '<span class="sa4-na">Aucun sujet signalé</span>';
+  const md = (typeof getCommentaire === 'function') ? (getCommentaire(structureId, annee, 'Synthese') || '') : '';
+  q('#sa4-commentaire').innerHTML = md.trim() ? mdToHtml(md)
+    : '<span class="sa4-na">Aucun commentaire saisi dans l\'encadré « Vue d\'ensemble ».</span>';
+
+  q('#sa4-pied').textContent = `Sources : Grist (Consolidation_Structure, Fonctionnement, Consolidation, Budget, Commentaires). Édité le ${new Date().toLocaleDateString('fr-FR')}.`;
+}
+
+/** Export PDF de la synthèse sur une page A4 portrait. */
+async function exportSyntheseA4PDF() {
+  const el = document.getElementById('synthese-a4');
+  if (!el || !FICHE_STATE.structure) return;
+  const { jsPDF } = window.jspdf;
+  const btn = document.getElementById('btn-synthese-a4');
+  if (btn) { btn.disabled = true; btn.dataset.lbl = btn.innerHTML; btn.innerHTML = '⏳ Synthèse…'; }
+  try {
+    const canvas = await html2canvas(el, { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff', onclone: _h2cOnClone });
+    const pdf = new jsPDF('p', 'mm', 'a4', { compress: true });
+    let w = 210, h = canvas.height * 210 / canvas.width;
+    if (h > 297) { h = 297; w = canvas.width * 297 / canvas.height; }
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, 0, w, h);
+    const s = FICHE_STATE.structure;
+    pdf.save(`Synthese_${(s.sigle || s.nom || 'structure').replace(/[^\w-]+/g, '_')}_${FICHE_STATE.annee}.pdf`);
+  } catch (e) {
+    alert('❌ Export de la synthèse impossible : ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.lbl; }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HOOK HTML2CANVAS PARTAGÉ (fiche complète + synthèse A4)
+// ═══════════════════════════════════════════════════════════════
+// ── Helper partagé : supprime les @font-face Marianne dans le clone html2canvas ──
+// Évite les blocages réseau sur les woff2 jsdelivr inaccessibles depuis Grist
+function _h2cOnClone(clonedDoc) {
+  try {
+    Array.from(clonedDoc.styleSheets).forEach(function(sheet) {
+      try {
+        var rules = Array.from(sheet.cssRules || []);
+        for (var i = rules.length - 1; i >= 0; i--) {
+          if (rules[i].type === CSSRule.FONT_FACE_RULE) {
+            sheet.deleteRule(i);
+          }
+        }
+      } catch(e) {}
+    });
+    // Forcer une police système sur le document cloné
+    var s = clonedDoc.createElement('style');
+    s.textContent = '* { font-family: Arial, Helvetica, sans-serif !important; }';
+    clonedDoc.head.appendChild(s);
+    // Révéler la légende des couleurs des "sujets" (masquée à l'écran, où elle
+    // est accessible via l'icône ⓘ au survol — html2canvas ne déclenche jamais
+    // les popovers :hover, donc on l'affiche explicitement dans le clone capturé).
+    var legend = clonedDoc.getElementById('pills-legend-print');
+    if (legend) legend.style.display = 'flex';
+  } catch(e) {}
+}
+
 function exportToPDF() {
   showExportModal();
 }
@@ -6631,31 +7044,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
     return false;
   }
 
-  // ── Helper partagé : supprime les @font-face Marianne dans le clone html2canvas ──
-  // Évite les blocages réseau sur les woff2 jsdelivr inaccessibles depuis Grist
-  function _h2cOnClone(clonedDoc) {
-    try {
-      Array.from(clonedDoc.styleSheets).forEach(function(sheet) {
-        try {
-          var rules = Array.from(sheet.cssRules || []);
-          for (var i = rules.length - 1; i >= 0; i--) {
-            if (rules[i].type === CSSRule.FONT_FACE_RULE) {
-              sheet.deleteRule(i);
-            }
-          }
-        } catch(e) {}
-      });
-      // Forcer une police système sur le document cloné
-      var s = clonedDoc.createElement('style');
-      s.textContent = '* { font-family: Arial, Helvetica, sans-serif !important; }';
-      clonedDoc.head.appendChild(s);
-      // Révéler la légende des couleurs des "sujets" (masquée à l'écran, où elle
-      // est accessible via l'icône ⓘ au survol — html2canvas ne déclenche jamais
-      // les popovers :hover, donc on l'affiche explicitement dans le clone capturé).
-      var legend = clonedDoc.getElementById('pills-legend-print');
-      if (legend) legend.style.display = 'flex';
-    } catch(e) {}
-  }
+  // _h2cOnClone : défini au niveau module (partagé avec exportSyntheseA4PDF).
 
   // ── Fonction utilitaire : capture un élément en image et l'insère dans le PDF ──
   // Mesure la hauteur réelle après capture canvas, saute de page si nécessaire,
@@ -6985,6 +7374,8 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
   for (const child of ficheBodyChildren) {
     // Ignorer éléments cachés et hors DOM
     if (child.style.display === 'none' || !child.offsetParent) continue;
+    // Synthèse A4 : exportée à part (exportSyntheseA4PDF), pas dans la fiche complète
+    if (child.id === 'section-synthese-a4') continue;
 
     // Zone-header → sous-page de garde dédiée
     if (child.classList.contains('zone-header')) {

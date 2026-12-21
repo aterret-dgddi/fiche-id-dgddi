@@ -1225,6 +1225,75 @@
     }
     .budget-box-sub { font-size: 11px; color: var(--gris3); }
     .chart-subtitle { font-size: 11px; color: var(--gris3); text-align: center; margin: -6px 0 8px; }
+
+    /* ══════════════════════════════════ */
+    /* SYNTHÈSE A4                        */
+    /* ══════════════════════════════════ */
+    #section-synthese-a4 { margin-bottom: 24px; }
+    .sa4-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px; max-width:794px; margin:0 auto 8px; }
+    .sa4-toolbar-t { font-size:12px; font-weight:700; color:var(--rep); text-transform:uppercase; letter-spacing:.5px; }
+    .sa4-toolbar button { background:var(--rep); color:#fff; border:none; border-radius:5px; padding:5px 12px; font-size:11px; font-weight:600; font-family:'Marianne',sans-serif; cursor:pointer; }
+    .sa4-toolbar button:disabled { opacity:.5; cursor:wait; }
+    #synthese-a4 { width:794px; min-height:1123px; margin:0 auto; background:#fff; box-shadow:var(--shadow-lg); padding:28px 34px 20px; display:flex; flex-direction:column; gap:12px; color:var(--gris1); font-size:11px; line-height:1.4; }
+    .sa4-head { display:flex; align-items:center; gap:16px; border-bottom:3px solid var(--rep); padding-bottom:10px; }
+    .sa4-head img { height:52px; width:auto; }
+    .sa4-head-c { flex:1; }
+    .sa4-kicker { font-size:9.5px; font-weight:700; letter-spacing:.8px; text-transform:uppercase; color:var(--gris3); }
+    #sa4-nom { font-size:19px; font-weight:800; color:var(--rep); line-height:1.15; }
+    #sa4-sous-titre { font-size:11px; color:var(--gris2); }
+    #sa4-annee { font-size:10.5px; font-weight:700; color:var(--rep); background:var(--rep-pale); border-radius:4px; padding:4px 9px; white-space:nowrap; }
+    .sa4-h { font-size:11px; font-weight:700; color:var(--rep); text-transform:uppercase; letter-spacing:.5px; border-left:3px solid var(--rep); padding-left:7px; margin-bottom:7px; }
+    .sa4-kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+    .sa4-kpi { background:var(--gris4); border-radius:5px; padding:7px 8px; }
+    .sa4-kpi-l { font-size:9px; color:var(--gris2); text-transform:uppercase; letter-spacing:.3px; font-weight:600; }
+    .sa4-kpi-v { font-size:14px; font-weight:700; color:var(--gris1); margin:2px 0 1px; white-space:nowrap; }
+    .sa4-kpi-s { font-size:9px; color:var(--gris3); }
+    .sa4-budget { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .sa4-bud { border:1px solid var(--bord); border-radius:5px; padding:7px 10px; }
+    .sa4-bud-l { font-size:10px; font-weight:700; color:var(--gris2); margin-bottom:3px; }
+    .sa4-bud-row { display:grid; grid-template-columns:62px 52px 1fr; align-items:center; column-gap:8px; padding:2px 0; }
+    .sa4-bud-lib { font-size:9.5px; color:var(--gris2); font-weight:600; }
+    .sa4-bud-v { font-size:14px; font-weight:800; color:var(--rep); text-align:right; }
+    .sa4-bud-s { grid-column:2 / 4; font-size:9px; color:var(--gris2); }
+    .sa4-gauge { position:relative; height:7px; background:var(--gris4); border-radius:4px; }
+    .sa4-gauge > span { position:absolute; left:0; top:0; bottom:0; background:var(--rep2); border-radius:4px; }
+    .sa4-gauge > i { position:absolute; top:-3px; width:2px; height:13px; background:var(--gris1); }
+    .sa4-resume { font-size:10.5px; color:var(--gris2); margin:-2px 0 6px; }
+    .sa4-table { width:100%; border-collapse:collapse; }
+    .sa4-table th { font-size:9px; text-transform:uppercase; letter-spacing:.3px; color:var(--gris2); font-weight:700; text-align:left; padding:5px 6px; background:var(--rep-pale); }
+    .sa4-table th.num, .sa4-table td.num { text-align:right; }
+    .sa4-table td { padding:4px 6px; border-bottom:1px solid var(--gris4); vertical-align:middle; font-size:10.5px; }
+    .sa4-table td.strong { font-weight:700; color:var(--rep); white-space:nowrap; }
+    .sa4-ind { font-weight:600; }
+    .sa4-ind-s { font-size:8.5px; color:var(--gris3); font-weight:400; }
+    .sa4-com-dot { color:var(--orange); font-size:9px; }
+    .sa4-badge { display:inline-block; min-width:44px; text-align:center; padding:2px 6px; border-radius:9px; font-weight:700; font-size:10px; white-space:nowrap; }
+    .sa4-badge.up-bad { background:#FDE2E2; color:var(--rouge); }
+    .sa4-badge.down-good { background:#DCF2E4; color:var(--vert); }
+    .sa4-badge.neutral { background:#E2EAF7; color:var(--rep2); }
+    .sa4-badge.flat, .sa4-badge.none { background:var(--gris4); color:var(--gris2); }
+    .sa4-ec.up-bad { color:var(--rouge); } .sa4-ec.down-good { color:var(--vert); } .sa4-ec.neutral { color:var(--rep2); }
+    .sa4-na { color:var(--gris3); font-style:italic; }
+    .sa4-strip { position:relative; width:140px; height:16px; }
+    .sa4-line { position:absolute; left:4%; right:4%; top:7px; height:2px; background:var(--bord); }
+    .sa4-dot { position:absolute; top:5px; width:6px; height:6px; margin-left:-3px; border-radius:50%; background:#B8C4D3; }
+    .sa4-nat { position:absolute; top:1px; width:2px; height:14px; margin-left:-1px; background:var(--gris1); }
+    .sa4-me { position:absolute; top:3px; width:10px; height:10px; margin-left:-5px; background:var(--rouge); transform:rotate(45deg); border:1.5px solid #fff; box-shadow:0 0 0 1px var(--rouge); }
+    .sa4-me.neutre { background:var(--rep2); box-shadow:0 0 0 1px var(--rep2); }
+    .sa4-me.favorable { background:var(--vert); box-shadow:0 0 0 1px var(--vert); }
+    .sa4-legend { display:flex; gap:14px; flex-wrap:wrap; font-size:9px; color:var(--gris3); margin-top:5px; align-items:center; }
+    .sa4-legend > span { display:inline-flex; align-items:center; gap:4px; }
+    .sa4-legend .sa4-dot, .sa4-legend .sa4-nat, .sa4-legend .sa4-me { position:static; margin:0; }
+    .sa4-cols { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .sa4-fs-t { font-size:10px; font-weight:700; margin:2px 0 3px; }
+    .sa4-fs-t.up { color:var(--rouge); } .sa4-fs-t.down { color:var(--vert); }
+    #sa4-faits ul, #sa4-com-couts ul { margin:0 0 6px 16px; padding:0; }
+    #sa4-faits li, #sa4-com-couts li { margin:2px 0; font-size:10.5px; }
+    #sa4-com-couts { max-height:170px; overflow:hidden; }
+    #sa4-pills { display:flex; flex-wrap:wrap; gap:5px; }
+    #sa4-pills .comment-pill { font-size:10px; padding:3px 9px; }
+    #sa4-commentaire { font-size:10.5px; line-height:1.5; max-height:230px; overflow:hidden; }
+    .sa4-notes { margin-top:auto; border-top:1px solid var(--bord); padding-top:6px; font-size:8.5px; color:var(--gris3); line-height:1.45; }
   </style>
 </head>
 <body>
@@ -1246,6 +1315,7 @@
     <button class="tbtn" onclick="exportToHTML()">📄 Export HTML</button>
     <button class="tbtn" onclick="exportToPDF()">📑 Export PDF</button>
     <button class="tbtn" onclick="showXLSXModal()">📊 Export XLSX</button>
+    <button class="tbtn" id="btn-synthese-a4" onclick="exportSyntheseA4PDF()">🗒️ Synthèse A4</button>
   </div>
 
   <!-- ═══════════ NAVIGATION RAPIDE ═══════════ -->
@@ -1260,6 +1330,7 @@
   <div id="section-nav">
     <button class="qnav-arrow hidden" id="secnav-arrow-left" aria-label="Défiler à gauche">&#8249;</button>
     <div id="secnav-items">
+      <button class="secnav-btn" data-target="section-synthese-a4"><span class="secnav-dot" style="background:#002F6C;"></span>Synthèse A4</button>
       <button class="secnav-btn" data-target="main-comment-box"><span class="secnav-dot" style="background:#6c757d;"></span>Vue d'ensemble</button>
       <button class="secnav-btn" data-target="section-budget"><span class="secnav-dot" style="background:#0053A0;"></span>Budget</button>
       <button class="secnav-btn" data-target="section-communication"><span class="secnav-dot" style="background:#8A6800;"></span>Communication</button>
@@ -1311,6 +1382,84 @@
       </div>
     </div>
     
+
+    <!-- ═══════════ SYNTHÈSE A4 (principaux indicateurs + situation en coût) ═══════════ -->
+    <div id="section-synthese-a4">
+      <div class="sa4-toolbar">
+        <span class="sa4-toolbar-t">🗒️ Synthèse A4</span>
+        <button onclick="exportSyntheseA4PDF()">📑 Exporter la synthèse (PDF A4)</button>
+      </div>
+      <div id="synthese-a4">
+        <div class="sa4-head">
+          <img src="https://upload.wikimedia.org/wikipedia/commons/1/1d/Logo_des_Douanes_Fran%C3%A7aises.svg" alt="Douane">
+          <div class="sa4-head-c">
+            <div class="sa4-kicker">Fiche de synthèse — indicateurs de gestion et de coût</div>
+            <div id="sa4-nom">—</div>
+            <div id="sa4-sous-titre">—</div>
+          </div>
+          <div id="sa4-annee">—</div>
+        </div>
+
+        <div>
+          <div class="sa4-h">Chiffres clés</div>
+          <div class="sa4-kpis" id="sa4-kpis"></div>
+        </div>
+
+        <div>
+          <div class="sa4-h" id="sa4-budget-titre">Exécution budgétaire</div>
+          <div class="sa4-budget" id="sa4-budget"></div>
+          <div class="sa4-legend"><span><i style="display:inline-block;width:2px;height:10px;background:var(--gris1);"></i>Taux national</span><span id="sa4-budget-note"></span></div>
+        </div>
+
+        <div>
+          <div class="sa4-h">Situation en coût</div>
+          <div class="sa4-resume" id="sa4-couts-resume"></div>
+          <table class="sa4-table">
+            <thead>
+              <tr>
+                <th>Indicateur</th>
+                <th class="num">Structure</th>
+                <th class="num">Moy. groupe</th>
+                <th class="num">Moy. nationale</th>
+                <th class="num">Écart national</th>
+                <th class="num">Rang</th>
+                <th>Positionnement</th>
+              </tr>
+            </thead>
+            <tbody id="sa4-couts-tbody"></tbody>
+          </table>
+          <div class="sa4-legend">
+            <span><span class="sa4-me neutre"></span>Structure (rouge : plus coûteuse que le national, vert : moins)</span>
+            <span><span class="sa4-dot"></span>Autres structures du groupe</span>
+            <span><span class="sa4-nat"></span>Moyenne nationale</span>
+            <span><span class="sa4-com-dot">●</span>Commentaire saisi</span>
+          </div>
+          <div class="sa4-legend" id="sa4-rang-note"></div>
+        </div>
+
+        <div class="sa4-cols">
+          <div>
+            <div class="sa4-h">Faits saillants</div>
+            <div id="sa4-faits"></div>
+            <div class="sa4-h" style="margin-top:10px;">Explication des écarts de coût</div>
+            <div id="sa4-com-couts"></div>
+          </div>
+          <div>
+            <div class="sa4-h">Sujets à enjeux</div>
+            <div id="sa4-pills"></div>
+            <div class="sa4-h" style="margin-top:10px;">Analyse</div>
+            <div id="sa4-commentaire" class="md-render"></div>
+          </div>
+        </div>
+
+        <div class="sa4-notes">
+          Situation en coût : mêmes indicateurs, groupes de classement, moyennes Consolidation et commentaires que le widget Indicateurs de coûts.
+          Écart significatif au-delà de 5 % (2 points pour la vétusté) ; la masse salariale par agent n'est pas jugée (elle reflète la structure des emplois).
+          <div id="sa4-pied"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- ENCADRÉ COMMENTAIRE GÉNÉRAL -->
     <div class="comment-box" id="main-comment-box">
       <div class="comment-header">
@@ -2663,6 +2812,7 @@
       refreshInformatique(struct.id, annee);
       refreshVehicules(struct.id, annee);
       refreshImmobilier(struct.id, annee);
+      if (typeof refreshSyntheseA4 === 'function') refreshSyntheseA4(struct.id, annee);
       
       // Charger le commentaire Parc Automobile
       setTimeout(() => {
@@ -2951,6 +3101,7 @@
         
         try {
           await saveMainComment(structureId, annee, newDescription, newPills);
+          if (typeof refreshSyntheseA4 === 'function') refreshSyntheseA4(structureId, annee);
           
           // Mettre à jour l'affichage (rendu Markdown)
           descriptionEl.innerHTML = newDescription ? mdToHtml(newDescription)
