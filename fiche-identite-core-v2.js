@@ -5606,8 +5606,11 @@ function getSyntheseChiffresCles(structureId, annee) {
     masseSalariale: rh?.masse_salariale || null,
     age: age && isFinite(age) ? age : null, ageNat: nat?.age_moyen_global || null,
     nbVehicules: veh?.nombre_total || null, tauxVetuste: veh ? veh.taux_vetuste : null,
+    vehAgent: veh?.ratio_vehicule_agent || null, vehSU: veh?.ratio_vehicule_su || null,
     nbPostes: it?.nb_postes_travail || null, ratioPoste: it?.ratio_poste_agent || null,
-    sub: immo?.sub_total || null, nbSites: immo?.nb_sites || null
+    sub: immo?.sub_total || null, nbSites: immo?.nb_sites || null,
+    // m² SUB par agent (ETPT) : simple rapport d'affichage, pas de colonne Grist dédiée
+    m2Agent: (immo?.sub_total && rh?.effectif_total > 0) ? immo.sub_total / rh.effectif_total : null
   };
 }
 
@@ -5655,8 +5658,15 @@ function _synStrip(r) {
     + `<span class="sa4-me${meCls}" style="left:${x(r.val)}%;"></span></div>`;
 }
 
-function _synKpi(label, value, sub) {
-  return `<div class="sa4-kpi"><div class="sa4-kpi-l">${label}</div><div class="sa4-kpi-v">${value}</div><div class="sa4-kpi-s">${sub || '&nbsp;'}</div></div>`;
+function _synKpi(label, value, subs) {
+  const lignes = (Array.isArray(subs) ? subs : [subs]).filter(Boolean);
+  return `<div class="sa4-kpi"><div class="sa4-kpi-l">${label}</div><div class="sa4-kpi-v">${value}</div>`
+    + (lignes.length ? lignes.map(t => `<div class="sa4-kpi-s">${t}</div>`).join('') : '<div class="sa4-kpi-s">&nbsp;</div>') + `</div>`;
+}
+
+function _synMontant(v) {
+  if (v == null || isNaN(v)) return '—';
+  return Math.abs(v) >= 1e6 ? formatNumber(v / 1e6, 2) + ' M€' : formatNumber(v / 1e3, 0) + ' K€';
 }
 
 function _synPct(v, d = 1) { return v == null || isNaN(v) ? '—' : (v * 100).toFixed(d).replace('.', ',') + ' %'; }
@@ -5673,6 +5683,7 @@ function _synBudgetBloc(titre, lignes, libPerim) {
         <span class="sa4-bud-lib">${x.lib}</span>
         <span class="sa4-bud-v">${_synPct(x.taux)}</span>
         <span class="sa4-gauge"><span style="width:${Math.min(100, Math.max(0, x.taux * 100)).toFixed(1)}%;"></span>${x.nat != null ? `<i style="left:${Math.min(100, x.nat * 100).toFixed(1)}%;"></i>` : ''}</span>
+        <span class="sa4-bud-s"><b>${_synMontant(x.conso)}</b> consommés / ${_synMontant(x.dot)} notifiés</span>
         <span class="sa4-bud-s">vs ${libPerim} <b>${_synPts(x.taux, x.per)}</b> · national <b>${_synPts(x.taux, x.nat)}</b></span>
       </div>`;
   return `<div class="sa4-bud"><div class="sa4-bud-l">${titre}</div>${lignes.map(ligne).join('')}</div>`;
@@ -5689,18 +5700,6 @@ function _synFaitsSaillants(couts) {
   return html || '<div class="sa4-na">Aucun écart significatif à la moyenne nationale.</div>';
 }
 
-function _synPills(structureId, annee) {
-  const c = FICHE_STATE.data.commentaires;
-  if (!c || !c.id) return '';
-  const idx = c.id.findIndex((id, i) => c.Structure[i] === structureId && c.Annee[i] === annee && c.Section[i] === 'Synthese');
-  const txt = idx !== -1 ? (c.Pills?.[idx] || '') : '';
-  const icons = { urgent: '🔴', important: '🟠', watch: '🔵', opportunity: '🟢' };
-  return txt.split(',').map(p => p.trim()).filter(Boolean).map(p => {
-    const [cat, t] = p.split(':').map(x => (x || '').trim());
-    return cat && t ? `<span class="comment-pill ${_synEsc(cat)}"><span class="comment-pill-icon">${icons[cat] || '●'}</span><span>${_synEsc(t)}</span></span>` : '';
-  }).join('');
-}
-
 /** Remplit le gabarit #synthese-a4 pour la structure courante. */
 function refreshSyntheseA4(structureId, annee) {
   const root = document.getElementById('synthese-a4');
@@ -5713,29 +5712,34 @@ function refreshSyntheseA4(structureId, annee) {
   const b = getSyntheseBudget(structureId);
 
   q('#sa4-nom').textContent = s.nom || '—';
-  q('#sa4-sous-titre').textContent = `${s.sigle || ''} · ${s.type === 'Siège' ? 'DG' : s.type}`
-    + (groupe ? ` · classée parmi les ${getSynthesePairs(groupe).length} ${groupe.label}` : '');
+  q('#sa4-sous-titre').textContent = `${s.sigle || ''} · ${s.type === 'Siège' ? 'DG' : s.type}`;
   q('#sa4-annee').textContent = `Données ${annee}`;
 
   const evol = k.etptEvol == null ? '' : `${k.etptEvol >= 0 ? '+' : '−'}${Math.abs(k.etptEvol * 100).toFixed(1).replace('.', ',')} % vs ${annee - 1}`;
+  const f2 = v => formatNumber(v, v < 1 ? 3 : 2);
   q('#sa4-kpis').innerHTML = [
-    _synKpi('Effectifs', k.etpt ? formatNumber(k.etpt, 0) + ' ETPT' : '—', evol),
-    _synKpi('Part SU', _synPct(k.pctSU, 0), k.masseSalariale ? 'MS ' + formatNumber(k.masseSalariale / 1e6, 1) + ' M€' : ''),
-    _synKpi('Âge moyen', k.age ? formatNumber(k.age, 1) + ' ans' : '—', k.ageNat ? 'national ' + formatNumber(k.ageNat, 1) + ' ans' : ''),
-    _synKpi('Parc automobile', k.nbVehicules ? formatNumber(k.nbVehicules, 0) + ' véh.' : '—', k.tauxVetuste != null && k.nbVehicules ? 'vétusté ' + formatNumber(k.tauxVetuste, 0) + ' %' : ''),
-    _synKpi('Immobilier', k.sub ? formatNumber(k.sub, 0) + ' m²' : '—', k.nbSites ? k.nbSites + ' site' + (k.nbSites > 1 ? 's' : '') : ''),
-    _synKpi('Postes de travail', k.nbPostes ? formatNumber(k.nbPostes, 0) : '—', k.ratioPoste ? formatNumber(k.ratioPoste, 2) + ' / ETPT' : '')
+    _synKpi('Effectifs', k.etpt ? formatNumber(k.etpt, 0) + ' ETPT' : '—', [evol, k.pctSU != null ? 'dont ' + _synPct(k.pctSU, 0) + ' SU' : '']),
+    _synKpi('Masse salariale', k.masseSalariale ? formatNumber(k.masseSalariale / 1e6, 1) + ' M€' : '—', ['toutes catégories d\'agents']),
+    _synKpi('Âge moyen', k.age ? formatNumber(k.age, 1) + ' ans' : '—', [k.ageNat ? 'national ' + formatNumber(k.ageNat, 1) + ' ans' : '']),
+    _synKpi('Parc automobile', k.nbVehicules ? formatNumber(k.nbVehicules, 0) + ' véh.' : '—', [
+      k.tauxVetuste != null && k.nbVehicules ? 'vétusté ' + formatNumber(k.tauxVetuste, 0) + ' %' : '',
+      k.vehAgent ? f2(k.vehAgent) + ' véh. / agent' : '',
+      k.vehSU ? f2(k.vehSU) + ' véh. / agent SU' : '']),
+    _synKpi('Immobilier', k.sub ? formatNumber(k.sub, 0) + ' m²' : '—', [
+      k.nbSites ? k.nbSites + ' site' + (k.nbSites > 1 ? 's' : '') : '',
+      k.m2Agent ? formatNumber(k.m2Agent, 1) + ' m² / agent' : '']),
+    _synKpi('Postes de travail', k.nbPostes ? formatNumber(k.nbPostes, 0) : '—', [k.ratioPoste ? formatNumber(k.ratioPoste, 2) + ' / agent' : ''])
   ].join('');
 
   if (!b) {
     q('#sa4-budget').innerHTML = '<div class="sa4-na">Aucune donnée budgétaire disponible.</div>';
     q('#sa4-budget-titre').textContent = 'Exécution budgétaire';
   } else {
-    q('#sa4-budget').innerHTML = _synBudgetBloc('Consommation AE (y.c. REJB)', b.ae, b.libPerim)
+    q('#sa4-budget').innerHTML = _synBudgetBloc('Consommation AE', b.ae, b.libPerim)
       + _synBudgetBloc('Consommation CP', b.cp, b.libPerim);
     q('#sa4-budget-titre').textContent = `Exécution budgétaire ${b.annee}${b.dateImport ? ' au ' + b.dateImport.toLocaleDateString('fr-FR') : ''}`;
-    q('#sa4-budget-note').textContent = 'Synthèse = BOP local + BOP central (UO technique'
-      + (b.isDI ? '), hors buralistes' : ', buralistes)') + ' · BOP local = véhicules + fonctionnement.';
+    q('#sa4-budget-note').textContent = 'Consommation rapportée à la notification de début d\'année · Synthèse = BOP local + UO technique'
+      + (b.isDI ? '' : ' + buralistes') + ' · BOP local = véhicules + fonctionnement.';
   }
 
   const nbHaut = couts.filter(r => _synEcartClasse(r.ecartNat, r.ind) === 'up-bad').length;
@@ -5755,7 +5759,7 @@ function refreshSyntheseA4(structureId, annee) {
     </tr>`;
   }).join('');
   q('#sa4-rang-note').textContent = groupe
-    ? `Rang : 1 = valeur la plus élevée parmi les ${groupe.label} renseignées (comme le widget Indicateurs de coûts).`
+    ? `Rang : 1 = valeur la plus élevée parmi les ${getSynthesePairs(groupe).length} ${groupe.label}.`
     : 'Pas de groupe de classement pour cette structure.';
 
   q('#sa4-faits').innerHTML = _synFaitsSaillants(couts);
@@ -5763,14 +5767,9 @@ function refreshSyntheseA4(structureId, annee) {
   const coms = couts.filter(r => r.commentaire);
   q('#sa4-com-couts').innerHTML = coms.length
     ? `<ul>${coms.map(r => `<li><b>${r.ind.label}</b> : ${_synEsc(r.commentaire)}</li>`).join('')}</ul>`
-    : '<div class="sa4-na">Aucun commentaire saisi dans le widget Indicateurs de coûts.</div>';
+    : '<div class="sa4-na">Aucune explication saisie.</div>';
 
-  q('#sa4-pills').innerHTML = _synPills(structureId, annee) || '<span class="sa4-na">Aucun sujet signalé</span>';
-  const md = (typeof getCommentaire === 'function') ? (getCommentaire(structureId, annee, 'Synthese') || '') : '';
-  q('#sa4-commentaire').innerHTML = md.trim() ? mdToHtml(md)
-    : '<span class="sa4-na">Aucun commentaire saisi dans l\'encadré « Vue d\'ensemble ».</span>';
-
-  q('#sa4-pied').textContent = `Sources : Grist (Consolidation_Structure, Fonctionnement, Consolidation, Budget, Commentaires). Édité le ${new Date().toLocaleDateString('fr-FR')}.`;
+  q('#sa4-pied').textContent = `Sources : Grist (Consolidation_Structure, Fonctionnement, Consolidation, Budget). Édité le ${new Date().toLocaleDateString('fr-FR')}.`;
 }
 
 /** Export PDF de la synthèse sur une page A4 portrait. */
@@ -7289,6 +7288,19 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
     }
   }
 
+  // ── Synthèse A4 : page dédiée juste après la page de garde ──
+  // (la vue d'ensemble — sujets à enjeux et analyse — suit sur la page suivante)
+  const syntheseA4 = document.getElementById('synthese-a4');
+  if (syntheseA4 && syntheseA4.offsetParent) {
+    const cSyn = await html2canvas(syntheseA4, { scale:2, useCORS:true, logging:false, backgroundColor:'#ffffff', onclone:_h2cOnClone });
+    const zoneW = pageWidth - 2 * margin;
+    const zoneH = pageHeight - footerHeight - margin - yPosition;
+    let wSyn = zoneW, hSyn = cSyn.height * zoneW / cSyn.width;
+    if (hSyn > zoneH) { hSyn = zoneH; wSyn = cSyn.width * zoneH / cSyn.height; }
+    pdf.addImage(cSyn.toDataURL('image/jpeg', 0.9), 'JPEG', (pageWidth - wSyn) / 2, yPosition, wSyn, hSyn);
+    _pdfCtx.addPage();
+  }
+
   // ── 1. En-tête + Vue d'ensemble : header image, pills image, texte natif ──
   const ficheHeader = ficheBody.querySelector('.fiche-header');
   const mainCommentBox = ficheBody.querySelector('#main-comment-box');
@@ -7363,6 +7375,7 @@ async function addStructureToPDF(pdf, struct, annee, isFirstPage) {
 
   // Restaurer ficheHeader
   if (ficheHeader) ficheHeader.style.display = '';
+
 
   // ── 3. Sections indicateurs : corps KPI en image + commentaire en natif ──
   // On parcourt les enfants directs de fiche-body pour capturer aussi les zone-header
